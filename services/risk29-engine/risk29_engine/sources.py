@@ -5,6 +5,7 @@ import csv
 import html
 import io
 import logging
+import os
 import re
 import time
 import xml.etree.ElementTree as ET
@@ -23,6 +24,10 @@ from .scoring import SeriesPoint
 logger = logging.getLogger(__name__)
 
 FRED_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"
+# Official observations API. fredgraph.csv is keyless, but Akamai holds that
+# download open from GitHub-hosted runners (TLS completes, no body). This host
+# answers. The key is the FRED_API_KEY env var and is never logged.
+FRED_API_URL = "https://api.stlouisfed.org/fred/series/observations"
 # Official Nasdaq Composite daily closes. FRED's NASDAQCOM reprint of this
 # same index can stop several sessions behind Nasdaq's own history.
 NASDAQ_COMPOSITE_HISTORY_URL = "https://api.nasdaq.com/api/quote/COMP/historical"
@@ -109,6 +114,7 @@ class PublicSourceClient:
     )
     _gpr_cache: list[SeriesPoint] | None = field(default=None, init=False, repr=False)
     _gpr_cache_loaded_at: float = field(default=0.0, init=False, repr=False)
+    _fred_api_announced: bool = field(default=False, init=False, repr=False)
 
     async def _get_text(self, url: str, *, params: dict[str, str] | None = None) -> str:
         timeout = httpx.Timeout(self.timeout_seconds, connect=min(10.0, self.timeout_seconds))
@@ -623,7 +629,14 @@ class PublicSourceClient:
     async def fred(self, series_id: str) -> list[SeriesPoint]:
         try:
             return await self._fred_primary(series_id)
-        except (httpx.HTTPError, ValueError, OSError):
+        except (httpx.HTTPError, ValueError, OSError) as exc:
+            # Type only. HTTP error text can carry the request URL, which
+            # includes FRED_API_KEY when the official API is in use.
+            logger.warning(
+                "FRED primary failed series=%s error_type=%s",
+                series_id,
+                type(exc).__name__,
+            )
             if series_id not in {"VIXCLS", "DCOILWTICO"}:
                 raise
             points = await self._extend_official_history(series_id, [], datetime.now(timezone.utc).date())
@@ -631,12 +644,27 @@ class PublicSourceClient:
                 raise ValueError(f"{series_id}: insufficient official fallback history")
             return points
 
+    @staticmethod
+    def _fred_api_key() -> str:
+        return os.getenv("FRED_API_KEY", "").strip()
+
     async def _fred_primary(self, series_id: str) -> list[SeriesPoint]:
         # Risk29 only needs enough daily history for MA200 / 20-session momentum.
         # Asking FRED for the full lifetime of each series is needlessly heavy in
         # a serverless function and was observed to cause ReadTimeouts on Vercel.
         today = datetime.now(timezone.utc).date()
         start = today - timedelta(days=550)
+        if self._fred_api_key():
+            points = await self._fred_api(series_id, start, today)
+        else:
+            points = await self._fred_graph(series_id, start, today)
+        if series_id == "NASDAQCOM":
+            points = await self._extend_nasdaq_composite(points, today)
+        if series_id in {"VIXCLS", "DCOILWTICO"}:
+            points = await self._extend_official_history(series_id, points, today)
+        return points
+
+    async def _fred_graph(self, series_id: str, start: date, today: date) -> list[SeriesPoint]:
         async with self._fred_semaphore:
             text = await self._get_text(
                 FRED_URL,
@@ -663,10 +691,62 @@ class PublicSourceClient:
         if not points:
             raise ValueError(f"FRED {series_id}: no usable observations")
         points.sort(key=lambda point: point.date)
-        if series_id == "NASDAQCOM":
-            points = await self._extend_nasdaq_composite(points, today)
-        if series_id in {"VIXCLS", "DCOILWTICO"}:
-            points = await self._extend_official_history(series_id, points, today)
+        return points
+
+    async def _fred_api(self, series_id: str, start: date, today: date) -> list[SeriesPoint]:
+        """Fetch one series from api.stlouisfed.org. The key stays out of errors."""
+        if not self._fred_api_announced:
+            logger.warning("FRED observations source=api.stlouisfed.org")
+            self._fred_api_announced = True
+        try:
+            async with self._fred_semaphore:
+                payload = await self._get_json(
+                    FRED_API_URL,
+                    params={
+                        "series_id": series_id,
+                        "api_key": self._fred_api_key(),
+                        "file_type": "json",
+                        "observation_start": start.isoformat(),
+                        "observation_end": today.isoformat(),
+                        "sort_order": "asc",
+                        "limit": "100000",
+                    },
+                )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            response = getattr(exc, "response", None)
+            status = getattr(response, "status_code", None)
+            detail = f"HTTP {status}" if status else type(exc).__name__
+            raise ValueError(f"FRED API {series_id}: {detail}") from None
+        return self._parse_fred_api_observations(series_id, payload)
+
+    @staticmethod
+    def _parse_fred_api_observations(series_id: str, payload: object) -> list[SeriesPoint]:
+        if not isinstance(payload, dict):
+            raise ValueError(f"FRED API {series_id}: unexpected payload")
+        error_code = payload.get("error_code")
+        if error_code:
+            raise ValueError(f"FRED API {series_id}: error {error_code}")
+        observations = payload.get("observations")
+        if not isinstance(observations, list):
+            raise ValueError(f"FRED API {series_id}: unexpected payload")
+        points: list[SeriesPoint] = []
+        for row in observations:
+            if not isinstance(row, dict):
+                continue
+            raw_value = str(row.get("value", "")).strip()
+            if raw_value in {"", "."}:
+                continue
+            try:
+                observed = date.fromisoformat(str(row.get("date", "")).strip())
+                value = float(raw_value)
+            except (ValueError, TypeError):
+                continue
+            points.append(SeriesPoint(observed, value))
+        if not points:
+            raise ValueError(f"FRED API {series_id}: no usable observations")
+        points.sort(key=lambda point: point.date)
         return points
 
     async def _extend_official_history(self, series_id, points, today):

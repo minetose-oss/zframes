@@ -1,6 +1,9 @@
+from unittest.mock import AsyncMock
+
+import httpx
 import pytest
 
-from risk29_engine.sources import PublicSourceClient
+from risk29_engine.sources import FRED_API_URL, FRED_URL, PublicSourceClient
 
 
 def test_shiller_excess_cape_yield_is_normalized_to_percent():
@@ -211,3 +214,100 @@ def test_nasdaq_composite_parser_reads_official_closes():
     assert len(mismatched) == 1
     assert mismatched[0].date == date(2026, 11, 19)
     assert mismatched[0].value == pytest.approx(100.0)
+
+
+def _observations():
+    return {
+        "observations": [
+            {"date": "2026-11-26", "value": "."},
+            {"date": "2026-11-27", "value": "7100.5"},
+            {"date": "2026-11-25", "value": "7000"},
+        ]
+    }
+
+
+@pytest.mark.asyncio
+async def test_fred_uses_official_api_when_key_is_set(monkeypatch):
+    monkeypatch.setenv("FRED_API_KEY", "test-key-not-real")
+    client = PublicSourceClient()
+    seen = {}
+
+    async def fake_json(url, *, params=None):
+        seen["url"] = url
+        seen["params"] = dict(params or {})
+        return _observations()
+
+    monkeypatch.setattr(client, "_get_json", fake_json)
+    monkeypatch.setattr(
+        client,
+        "_get_text",
+        AsyncMock(side_effect=AssertionError("fredgraph should not be called")),
+    )
+
+    points = await client.fred("SP500")
+
+    assert seen["url"] == FRED_API_URL
+    assert seen["params"]["series_id"] == "SP500"
+    assert seen["params"]["api_key"] == "test-key-not-real"
+    assert seen["params"]["observation_start"]
+    assert [point.value for point in points] == pytest.approx([7000.0, 7100.5])
+
+
+@pytest.mark.asyncio
+async def test_fred_graph_remains_keyless_without_secret(monkeypatch):
+    monkeypatch.delenv("FRED_API_KEY", raising=False)
+    client = PublicSourceClient()
+    seen = {}
+
+    async def fake_text(url, *, params=None):
+        seen["url"] = url
+        seen["params"] = dict(params or {})
+        return "observation_date,SP500\n2026-11-27,7100.5\n2026-11-26,.\n"
+
+    monkeypatch.setattr(client, "_get_text", fake_text)
+    monkeypatch.setattr(
+        client,
+        "_get_json",
+        AsyncMock(side_effect=AssertionError("FRED API should not be called")),
+    )
+
+    points = await client.fred("SP500")
+
+    assert seen["url"] == FRED_URL
+    assert seen["params"]["id"] == "SP500"
+    assert points[-1].value == pytest.approx(7100.5)
+
+
+@pytest.mark.asyncio
+async def test_fred_api_error_omits_secret(monkeypatch):
+    secret = "super-secret-value"
+    monkeypatch.setenv("FRED_API_KEY", secret)
+    client = PublicSourceClient()
+    request = httpx.Request(
+        "GET",
+        f"{FRED_API_URL}?series_id=SP500&api_key={secret}",
+    )
+    response = httpx.Response(403, request=request, text='{"error_code":403}')
+
+    async def fake_json(url, *, params=None):
+        raise httpx.HTTPStatusError("boom", request=request, response=response)
+
+    monkeypatch.setattr(client, "_get_json", fake_json)
+
+    with pytest.raises(ValueError, match="FRED API SP500: HTTP 403") as exc_info:
+        await client.fred("SP500")
+
+    assert secret not in str(exc_info.value)
+
+
+def test_fred_api_parser_skips_missing_and_sorts():
+    points = PublicSourceClient._parse_fred_api_observations("SP500", _observations())
+    assert [point.date.isoformat() for point in points] == ["2026-11-25", "2026-11-27"]
+
+
+def test_fred_api_parser_fails_closed_without_observations():
+    with pytest.raises(ValueError, match="no usable observations"):
+        PublicSourceClient._parse_fred_api_observations(
+            "SP500",
+            {"observations": [{"date": "2026-11-27", "value": "."}]},
+        )

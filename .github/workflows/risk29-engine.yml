@@ -28,3 +28,27 @@ jobs:
         run: python -m compileall -q services/risk29-engine/risk29_engine
       - name: Test
         run: python -m pytest -q services/risk29-engine/tests
+      - name: Check FRED API host from Actions
+        run: |
+          python - <<'PY'
+          import time
+          import urllib.error
+          import urllib.request
+
+          url = (
+              "https://api.stlouisfed.org/fred/series/observations"
+              "?series_id=VIXCLS&file_type=json&observation_start=2026-11-01"
+          )
+          started = time.monotonic()
+          request = urllib.request.Request(url, headers={"User-Agent": "risk29-engine/0.1"})
+          try:
+              urllib.request.urlopen(request, timeout=8)
+          except urllib.error.HTTPError as exc:
+              body = exc.read().decode("utf-8", "replace")
+              elapsed = time.monotonic() - started
+              if exc.code != 400 or "api_key" not in body.lower() or elapsed > 8:
+                  raise SystemExit(f"FRED API host unexpected: HTTP {exc.code} in {elapsed:.2f}s")
+              print(f"FRED API host reachable: HTTP {exc.code} in {elapsed:.2f}s")
+          else:
+              raise SystemExit("FRED API host returned success without a key")
+          PY
