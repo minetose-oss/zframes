@@ -59,12 +59,25 @@ jobs:
       - name: Install engine
         run: python -m pip install -e 'services/risk29-engine[test]'
 
+      - name: Require FRED API key
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+        run: |
+          if [ -z "${FRED_API_KEY}" ]; then
+            echo "::error::Add repository Actions secret FRED_API_KEY (a free key from https://fred.stlouisfed.org/docs/api/api_key.html). The keyless fredgraph.csv path does not return a body from GitHub-hosted runners."
+            exit 1
+          fi
+
       - name: Calculate validated live snapshot
         env:
           RISK29_EXISTING_BASE_URL: https://raw.githubusercontent.com/${{ github.repository }}/risk29-live-data/risk29
           RISK29_PUBLISH_HTTP_TIMEOUT_SECONDS: "20"
           RISK29_PUBLISH_RETRY_ATTEMPTS: "2"
           RISK29_PUBLISH_MINIMUM_AVAILABLE: "7"
+          # Keyless fredgraph.csv is held open by Akamai from GitHub-hosted
+          # runners. This free key switches those series to api.stlouisfed.org.
+          # Add it as a repository Actions secret named FRED_API_KEY.
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
         run: >-
           python -m risk29_engine.publish
           --output-dir /tmp/risk29-published
