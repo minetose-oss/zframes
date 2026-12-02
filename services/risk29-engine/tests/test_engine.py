@@ -129,6 +129,41 @@ class FakeSources:
 
 
 @pytest.mark.asyncio
+async def test_oil_waiting_on_scheduled_release_stays_delayed(tmp_path):
+    now = datetime(2026, 9, 16, 2, tzinfo=timezone.utc)
+
+    class Sources(FakeSources):
+        def __init__(self):
+            super().__init__()
+            self.provider_health = {
+                "DCOILWTICO": {
+                    "releaseStatus": "AWAITING_RELEASE",
+                    "nextReleaseDate": "2026-09-20",
+                }
+            }
+
+        async def fred(self, series_id: str):
+            if series_id == "DCOILWTICO":
+                end = date(2026, 9, 8)
+                first = end - timedelta(days=239)
+                return [SeriesPoint(first + timedelta(days=i), 72.0 + 0.04 * i) for i in range(240)]
+            return await super().fred(series_id)
+
+    engine = Risk29Engine(
+        Sources(),
+        data_dir=tmp_path,
+        refresh_seconds=1,
+        now_fn=lambda: now,
+    )
+    snapshot = await engine.latest(force=True)
+    oil = next(signal for signal in snapshot.signals if signal.id == "oil_shock")
+    assert oil.asOf == "2026-09-08"
+    assert oil.freshness == "delayed"
+    assert oil.reason is not None
+    assert "2026-09-20" in oil.reason
+
+
+@pytest.mark.asyncio
 async def test_engine_builds_contract_and_history(tmp_path):
     now = datetime(2026, 9, 16, 2, tzinfo=timezone.utc)
     engine = Risk29Engine(

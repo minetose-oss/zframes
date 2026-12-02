@@ -527,6 +527,31 @@ def freshness_from_date(
     return "stale", age_seconds
 
 
+def hold_until_scheduled_release(
+    freshness: str,
+    release_status: str | None,
+    next_release: date | None,
+    today: date,
+) -> tuple[str, str | None]:
+    """Keep the latest official print at delayed while its release is still due.
+
+    A weekly publisher can leave the last business print older than the stale
+    window across a holiday. That is not a missing series when the source still
+    says the next release is today or later. Once that date has passed, the
+    original stale result stands.
+    """
+    if freshness != "stale":
+        return freshness, None
+    if release_status not in {"AWAITING_RELEASE", "RELEASE_DAY"}:
+        return freshness, None
+    if next_release is None or today > next_release:
+        return freshness, None
+    return (
+        "delayed",
+        f"Latest official print is waiting for the scheduled release on {next_release.isoformat()}",
+    )
+
+
 def mean_score(values: Iterable[float]) -> float | None:
     usable = list(values)
     return round(fmean(usable), 2) if usable else None

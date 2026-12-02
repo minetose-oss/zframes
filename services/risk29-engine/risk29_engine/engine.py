@@ -4,9 +4,10 @@ import asyncio
 import json
 import os
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
+from zoneinfo import ZoneInfo
 
 import yaml
 
@@ -27,6 +28,7 @@ from .scoring import (
     direction_from_scores,
     equity_trend_score,
     freshness_from_date,
+    hold_until_scheduled_release,
     level_change_features,
     mean_score,
     net_liquidity_series,
@@ -82,7 +84,10 @@ SOURCE_URLS = {
     "cftc_equity_positioning": CFTC_SP500_TFF_SOURCE_URL,
     "cboe_put_call": CBOE_DAILY_STATS_URL,
     "aaii_sentiment": AAII_SENTIMENT_URL,
-    "treasury_curve": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates",
+    "treasury_curve": (
+        "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
+        "TextView?type=daily_treasury_yield_curve"
+    ),
 }
 
 
@@ -292,6 +297,10 @@ class Risk29Engine:
             freshness_reason = None
             if signal_id in {"sp500_trend", "nasdaq_trend", "vix"}:
                 freshness, freshness_reason = market_freshness(latest.date, now, freshness)
+            if signal_id == "oil_shock":
+                freshness, release_reason = self._oil_release_freshness(freshness, now)
+                if release_reason:
+                    freshness_reason = release_reason
             transform = str(cfg.get("transform"))
             if transform == "core_inflation_3m_annualized_vs_12m":
                 current_3m, _gap, previous_3m, _previous_gap = (
@@ -439,6 +448,27 @@ class Risk29Engine:
                 reason=f"{type(exc).__name__}: {exc}"[:500],
                 thresholdVersion=self.threshold_version,
             )
+
+    def _oil_release_freshness(
+        self,
+        freshness: str,
+        now: datetime,
+    ) -> tuple[str, str | None]:
+        health = getattr(self.sources, "provider_health", {}).get("DCOILWTICO") or {}
+        raw_release = health.get("nextReleaseDate")
+        next_release = None
+        if isinstance(raw_release, str) and raw_release:
+            try:
+                next_release = date.fromisoformat(raw_release[:10])
+            except ValueError:
+                next_release = None
+        today = now.astimezone(ZoneInfo("America/New_York")).date()
+        return hold_until_scheduled_release(
+            freshness,
+            str(health.get("releaseStatus") or "") or None,
+            next_release,
+            today,
+        )
 
     async def _load_points(self, cfg: dict[str, Any]) -> list[SeriesPoint]:
         fetch_kind = str(cfg["fetch"])

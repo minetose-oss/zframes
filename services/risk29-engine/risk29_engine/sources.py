@@ -73,6 +73,18 @@ TREASURY_URL = (
     "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml"
     "?data=daily_treasury_yield_curve&field_tdr_date_value_month={yyyymm}"
 )
+# The month XML feed now 404s (including months that have data). The TextView
+# app publishes these artifacts instead.
+TREASURY_PAGE_URL = (
+    "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
+    "TextView?type=daily_treasury_yield_curve"
+)
+TREASURY_RATES_ROOT = (
+    "https://home.treasury.gov/resource-center/data-chart-center/interest-rates"
+)
+TREASURY_CURRENT_URL = (
+    "https://home.treasury.gov/api/rates/daily_treasury_yield_curve/current.json"
+)
 
 
 class SourceClient(Protocol):
@@ -1350,18 +1362,106 @@ class PublicSourceClient:
         return self._parse_aaii_sentiment_html(text)
 
     async def treasury_curve(self) -> list[SeriesPoint]:
+        """2s10s from the current Treasury rate artifacts.
+
+        The legacy month XML returns 404 for the current month before it has
+        rows, and now 404s for months that do have rows. A 404 must not abort
+        the older month or the new yearly CSV.
+        """
         now = datetime.now(timezone.utc)
+        points: dict[date, SeriesPoint] = {}
+        for year in (now.year - 1, now.year):
+            await self._merge_treasury_csv(
+                points,
+                f"{TREASURY_RATES_ROOT}/daily-treasury-rate-archives/"
+                f"par-yield-curve-rates-{year}.csv",
+            )
+        await self._merge_treasury_csv(
+            points,
+            f"{TREASURY_RATES_ROOT}/current-month/par-yield-curve/csv/current-month.csv",
+        )
+        try:
+            payload = await self._get_json(TREASURY_CURRENT_URL)
+            current = payload.get("current") if isinstance(payload, dict) else None
+            point = (
+                self._treasury_spread_from_mapping(current)
+                if isinstance(current, dict)
+                else None
+            )
+            if point is not None:
+                points[point.date] = point
+        except (httpx.HTTPError, ValueError, TypeError, OSError):
+            pass
+        if not points:
+            for point in await self._legacy_treasury_months(now):
+                points[point.date] = point
+        if not points and self._fred_api_key():
+            logger.warning("Treasury curve source=FRED T10Y2Y")
+            return await self.fred("T10Y2Y")
+        if not points:
+            raise ValueError("Treasury curve: no recent 2Y/10Y observations")
+        return [points[observed] for observed in sorted(points)]
+
+    async def _merge_treasury_csv(self, points: dict[date, SeriesPoint], url: str) -> None:
+        try:
+            text = await self._get_text(url)
+        except (httpx.HTTPError, OSError):
+            return
+        for point in self._parse_treasury_csv(text):
+            points[point.date] = point
+
+    async def _legacy_treasury_months(self, now: datetime) -> list[SeriesPoint]:
+        collected: list[SeriesPoint] = []
         for month_back in (0, 1):
             year = now.year
             month = now.month - month_back
             if month <= 0:
                 year -= 1
                 month += 12
-            text = await self._get_text(TREASURY_URL.format(yyyymm=f"{year:04d}{month:02d}"))
-            spread = self._parse_treasury_spread(text)
-            if spread:
-                return spread
-        raise ValueError("Treasury curve: no recent 2Y/10Y observations")
+            url = TREASURY_URL.format(yyyymm=f"{year:04d}{month:02d}")
+            try:
+                text = await self._get_text(url)
+            except (httpx.HTTPError, OSError):
+                continue
+            collected.extend(self._parse_treasury_spread(text))
+        return collected
+
+    @staticmethod
+    def _parse_treasury_csv(text: str) -> list[SeriesPoint]:
+        points: list[SeriesPoint] = []
+        for row in csv.DictReader(io.StringIO(text)):
+            point = PublicSourceClient._treasury_spread_from_mapping(row)
+            if point is not None:
+                points.append(point)
+        return points
+
+    @staticmethod
+    def _treasury_spread_from_mapping(row: dict) -> SeriesPoint | None:
+        raw_date = str(row.get("Date") or "").strip()
+        observed = None
+        for fmt in ("%m/%d/%Y", "%Y-%m-%d"):
+            try:
+                observed = datetime.strptime(raw_date, fmt).date()
+                break
+            except ValueError:
+                continue
+        if observed is None:
+            return None
+
+        def number(key: str) -> float | None:
+            text = str(row.get(key) or "").strip()
+            if text.upper() in {"", "N/A", "NA"}:
+                return None
+            try:
+                return float(text)
+            except ValueError:
+                return None
+
+        two_year = number("2 Yr")
+        ten_year = number("10 Yr")
+        if two_year is None or ten_year is None:
+            return None
+        return SeriesPoint(observed, ten_year - two_year)
 
     @staticmethod
     def _parse_treasury_spread(xml: str) -> list[SeriesPoint]:
