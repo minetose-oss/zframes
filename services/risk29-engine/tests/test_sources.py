@@ -1,8 +1,11 @@
 from unittest.mock import AsyncMock
 
+from datetime import date, datetime, timezone
+
 import httpx
 import pytest
 
+from risk29_engine.scoring import SeriesPoint
 from risk29_engine.sources import FRED_API_URL, FRED_URL, PublicSourceClient
 
 
@@ -303,6 +306,110 @@ async def test_fred_api_error_omits_secret(monkeypatch):
 def test_fred_api_parser_skips_missing_and_sorts():
     points = PublicSourceClient._parse_fred_api_observations("SP500", _observations())
     assert [point.date.isoformat() for point in points] == ["2026-11-25", "2026-11-27"]
+
+
+def test_treasury_csv_spread_skips_missing_tenors():
+    text = (
+        'Date,"2 Yr","10 Yr"\n'
+        "11/28/2026,4.70,4.90\n"
+        "12/01/2026,4.84,5.06\n"
+        "12/02/2026,N/A,5.10\n"
+    )
+    points = PublicSourceClient._parse_treasury_csv(text)
+    assert [point.date.isoformat() for point in points] == ["2026-11-28", "2026-12-01"]
+    assert points[-1].value == pytest.approx(0.22)
+
+
+def _http_status(url: str, status: int) -> httpx.HTTPStatusError:
+    request = httpx.Request("GET", url)
+    response = httpx.Response(status, request=request)
+    return httpx.HTTPStatusError("missing", request=request, response=response)
+
+
+@pytest.mark.asyncio
+async def test_treasury_curve_reads_new_artifacts_when_month_xml_404s(monkeypatch):
+    monkeypatch.delenv("FRED_API_KEY", raising=False)
+    client = PublicSourceClient()
+    csv_body = 'Date,"2 Yr","10 Yr"\n11/28/2026,4.70,4.90\n12/01/2026,4.84,5.06\n'
+
+    async def fake_text(url, *, params=None):
+        if "par-yield-curve-rates-" in url or url.endswith("current-month.csv"):
+            return csv_body
+        raise _http_status(url, 404)
+
+    async def fake_json(url, *, params=None):
+        return {"current": {"Date": "12/01/2026", "2 Yr": "4.84", "10 Yr": "5.06"}}
+
+    monkeypatch.setattr(client, "_get_text", fake_text)
+    monkeypatch.setattr(client, "_get_json", fake_json)
+
+    points = await client.treasury_curve()
+
+    assert points[-1].date.isoformat() == "2026-12-01"
+    assert points[-1].value == pytest.approx(0.22)
+
+
+@pytest.mark.asyncio
+async def test_treasury_month_404_falls_back_to_previous_month(monkeypatch):
+    monkeypatch.delenv("FRED_API_KEY", raising=False)
+    client = PublicSourceClient()
+    now = datetime.now(timezone.utc)
+    current = f"{now.year:04d}{now.month:02d}"
+    month = now.month - 1
+    year = now.year
+    if month <= 0:
+        year -= 1
+        month += 12
+    previous = f"{year:04d}{month:02d}"
+    xml = (
+        "<m:properties>"
+        "<d:NEW_DATE>2026-11-28T00:00:00</d:NEW_DATE>"
+        "<d:BC_2YEAR>4.10</d:BC_2YEAR>"
+        "<d:BC_10YEAR>4.40</d:BC_10YEAR>"
+        "</m:properties>"
+    )
+
+    async def fake_text(url, *, params=None):
+        if "pages/xml" in url and previous in url:
+            return xml
+        raise _http_status(url, 404)
+
+    async def fake_json(url, *, params=None):
+        raise _http_status(url, 404)
+
+    monkeypatch.setattr(client, "_get_text", fake_text)
+    monkeypatch.setattr(client, "_get_json", fake_json)
+
+    points = await client.treasury_curve()
+
+    assert current != previous
+    assert points[-1].date == date(2026, 11, 28)
+    assert points[-1].value == pytest.approx(0.30)
+
+
+@pytest.mark.asyncio
+async def test_treasury_curve_uses_fred_spread_when_treasury_is_down(monkeypatch):
+    monkeypatch.setenv("FRED_API_KEY", "test-key-not-real")
+    client = PublicSourceClient()
+
+    async def fake_text(url, *, params=None):
+        raise _http_status(url, 404)
+
+    async def fake_json(url, *, params=None):
+        raise _http_status(url, 404)
+
+    async def fake_fred(series_id):
+        assert series_id == "T10Y2Y"
+        return [SeriesPoint(date(2026, 12, 1), 0.22)]
+
+    monkeypatch.setattr(client, "_get_text", fake_text)
+    monkeypatch.setattr(client, "_get_json", fake_json)
+    monkeypatch.setattr(client, "fred", fake_fred)
+
+    points = await client.treasury_curve()
+
+    assert points[-1].value == pytest.approx(0.22)
+    assert "test-key-not-real" not in str(points)
 
 
 def test_fred_api_parser_fails_closed_without_observations():

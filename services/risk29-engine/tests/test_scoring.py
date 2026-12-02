@@ -7,6 +7,7 @@ from risk29_engine.scoring import (
     equity_trend_score,
     sahm_labor_deterioration_features,
     freshness_from_date,
+    hold_until_scheduled_release,
     level_change_features,
     net_liquidity_series,
     oil_shock_features,
@@ -167,6 +168,51 @@ def test_net_liquidity_series_aligns_units_and_missing_days():
     ]
     assert combined[0].value == 5_695.0
     assert combined[1].value == 5_766.0
+
+
+def test_scheduled_release_keeps_a_stale_print_delayed():
+    freshness, reason = hold_until_scheduled_release(
+        "stale",
+        "AWAITING_RELEASE",
+        date(2026, 12, 2),
+        date(2026, 12, 1),
+    )
+    assert freshness == "delayed"
+    assert reason is not None
+    assert "2026-12-02" in reason
+
+
+def test_release_day_still_waits_for_the_scheduled_print():
+    freshness, reason = hold_until_scheduled_release(
+        "stale",
+        "RELEASE_DAY",
+        date(2026, 12, 2),
+        date(2026, 12, 2),
+    )
+    assert freshness == "delayed"
+    assert reason is not None
+
+
+def test_overdue_release_stays_stale():
+    freshness, reason = hold_until_scheduled_release(
+        "stale",
+        "OVERDUE",
+        date(2026, 12, 2),
+        date(2026, 12, 3),
+    )
+    assert freshness == "stale"
+    assert reason is None
+
+
+def test_hold_does_not_change_a_fresh_print():
+    freshness, reason = hold_until_scheduled_release(
+        "fresh",
+        "AWAITING_RELEASE",
+        date(2026, 12, 2),
+        date(2026, 12, 1),
+    )
+    assert freshness == "fresh"
+    assert reason is None
 
 
 def test_oil_shock_features_capture_momentum_and_volatility():
