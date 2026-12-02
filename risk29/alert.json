@@ -1,13 +1,14 @@
 {
   "schemaVersion": "1",
-  "generatedAt": "2026-12-02T00:48:14.430385+00:00",
+  "generatedAt": "2026-12-02T07:16:52.712655+00:00",
   "shouldNotify": true,
   "severity": "review",
-  "score": 49.47,
+  "score": 49.65,
   "state": "watch",
   "reasons": [
-    "มี material signal change 2 รายการ",
-    "มี data-health issue ใหม่/เปลี่ยนสถานะ 1 รายการ"
+    "มี material signal change 3 รายการ",
+    "หมวด Global เปลี่ยน +9.2 จุด",
+    "data-health issue ฟื้นตัว 2 รายการ"
   ],
-  "messageThai": "Risk29 WATCH 49.5 — มี material signal change 2 รายการ · มี data-health issue ใหม่/เปลี่ยนสถานะ 1 รายการ"
+  "messageThai": "Risk29 WATCH 49.6 — มี material signal change 3 รายการ · หมวด Global เปลี่ยน +9.2 จุด · data-health issue ฟื้นตัว 2 รายการ"
 }

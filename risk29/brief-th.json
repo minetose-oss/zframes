@@ -1,16 +1,16 @@
 {
   "schemaVersion": "1",
-  "generatedAt": "2026-12-02T00:48:14.430385+00:00",
-  "score": 49.47,
+  "generatedAt": "2026-12-02T07:16:52.712655+00:00",
+  "score": 49.65,
   "state": "watch",
   "posture": "เลือกลงทุนและคุมความเสี่ยง",
-  "whatChanged": "Risk29 เพิ่มขึ้น 0.9 จุดจากรอบก่อน",
-  "why": "หมวดความเสี่ยงสูงสุด: Technical 77, Valuation 61 · ตัวขับเคลื่อนหลัก: 10Y TIPS Real Yield (risk 84, impact 5.0 จุด), Core Inflation Momentum (risk 64, impact 3.8 จุด), CAPE / Long-Term Valuation (risk 88, impact 3.5 จุด) · มีข้อมูลที่ต้องตรวจสอบ 2 รายการ",
+  "whatChanged": "Risk29 เพิ่มขึ้น 0.2 จุดจากรอบก่อน",
+  "why": "หมวดความเสี่ยงสูงสุด: Technical 77, Valuation 62 · ตัวขับเคลื่อนหลัก: 10Y TIPS Real Yield (risk 84, impact 3.8 จุด), CAPE / Long-Term Valuation (risk 88, impact 3.5 จุด), SOFR-IORB Funding Spread (risk 89, impact 3.1 จุด)",
   "actionToday": "หลีกเลี่ยงการไล่ราคา ลดสถานะที่ conviction ต่ำ และเก็บสภาพคล่องไว้สำหรับจังหวะที่ดีกว่า",
-  "confidence": "degraded",
+  "confidence": "normal",
   "topDrivers": [
-    "10Y TIPS Real Yield (risk 84, impact 5.0 จุด)",
-    "Core Inflation Momentum (risk 64, impact 3.8 จุด)",
-    "CAPE / Long-Term Valuation (risk 88, impact 3.5 จุด)"
+    "10Y TIPS Real Yield (risk 84, impact 3.8 จุด)",
+    "CAPE / Long-Term Valuation (risk 88, impact 3.5 จุด)",
+    "SOFR-IORB Funding Spread (risk 89, impact 3.1 จุด)"
   ]
 }
