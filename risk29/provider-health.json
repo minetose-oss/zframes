@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-08T05:02:55.137850+00:00",
+  "generatedAt": "2026-12-08T08:25:43.448569+00:00",
   "providers": {
     "DCOILWTICO": {
       "provider": "EIA",
@@ -15,7 +15,7 @@
       "providerHealth": "HEALTHY",
       "lastObservation": "2026-12-01",
       "mergeStatus": "no_new_data",
-      "dataFreshness": "stale"
+      "dataFreshness": "delayed"
     }
   }
 }
