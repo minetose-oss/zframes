@@ -1,21 +1,21 @@
 {
-  "generatedAt": "2026-12-09T07:48:43.074929+00:00",
+  "generatedAt": "2026-12-09T19:45:56.912488+00:00",
   "providers": {
     "DCOILWTICO": {
       "provider": "EIA",
       "series": "DCOILWTICO",
       "releaseTimezone": "America/New_York",
       "nextReleaseAt": null,
-      "releaseStatus": "RELEASE_DAY",
+      "releaseStatus": "AWAITING_RELEASE",
       "sources": {
         "xls": "HEALTHY",
         "html": "HEALTHY"
       },
-      "nextReleaseDate": "2026-12-09",
+      "nextReleaseDate": "2026-12-16",
       "providerHealth": "HEALTHY",
-      "lastObservation": "2026-12-01",
+      "lastObservation": "2026-12-08",
       "mergeStatus": "no_new_data",
-      "dataFreshness": "delayed"
+      "dataFreshness": "fresh"
     }
   }
 }
