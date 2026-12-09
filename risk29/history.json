@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1",
-  "generatedAt": "2026-12-09T01:52:11.578035+00:00",
+  "generatedAt": "2026-12-09T07:48:43.074929+00:00",
   "points": [
     {
       "time": 1789560924232,
@@ -1546,6 +1546,21 @@
         "qualitative": 29.55,
         "liquidity": 28.72,
         "global": 40.11,
+        "technical": 80.22
+      }
+    },
+    {
+      "time": 1796802523074,
+      "score": 47.83,
+      "state": "watch",
+      "categoryScores": {
+        "macro": 53.01,
+        "credit": 49.12,
+        "valuation": 59.27,
+        "sentiment": 40.86,
+        "qualitative": 29.55,
+        "liquidity": 28.72,
+        "global": 39.43,
         "technical": 80.22
       }
     }

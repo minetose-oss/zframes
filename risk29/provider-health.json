@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-09T01:52:11.578035+00:00",
+  "generatedAt": "2026-12-09T07:48:43.074929+00:00",
   "providers": {
     "DCOILWTICO": {
       "provider": "EIA",
       "series": "DCOILWTICO",
       "releaseTimezone": "America/New_York",
       "nextReleaseAt": null,
-      "releaseStatus": "AWAITING_RELEASE",
+      "releaseStatus": "RELEASE_DAY",
       "sources": {
         "xls": "HEALTHY",
         "html": "HEALTHY"
