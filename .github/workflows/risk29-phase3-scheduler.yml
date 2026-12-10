@@ -7,7 +7,8 @@ name: Risk29 Phase 3 scheduler
 # bot can push there without main's review rules.
 on:
   schedule:
-    - cron: "30 23 * * *"
+    # 08:30 and 13:00 Bangkok; morning run follows the regular US close.
+    - cron: "30 1 * * *"
     - cron: "0 6 * * 1-5"
     # Additional polling, not an asserted EIA release time (UTC).
     - cron: "20 16,20 * * 1-5"
@@ -78,6 +79,8 @@ jobs:
           # runners. This free key switches those series to api.stlouisfed.org.
           # Add it as a repository Actions secret named FRED_API_KEY.
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          # Optional. Set only if the license allows these public Risk29 fields.
+          RISK29_SP500_FMP_PUBLISH_KEY: ${{ secrets.RISK29_SP500_FMP_PUBLISH_KEY }}
         run: >-
           python -m risk29_engine.publish
           --output-dir /tmp/risk29-published
@@ -153,7 +156,7 @@ jobs:
           PY
 
       - name: Push Thai morning brief to LINE
-        if: github.event_name == 'schedule' && github.event.schedule == '30 23 * * *'
+        if: github.event_name == 'schedule' && github.event.schedule == '30 1 * * *'
         env:
           LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
           LINE_TO_USER_ID: ${{ secrets.LINE_TO_USER_ID }}

@@ -8,16 +8,25 @@ import pandas as pd
 def _calendar():
     return xcals.get_calendar("XNYS")
 
+
+def completed_market_session(now):
+    """Latest completed regular US equity session, including early closes."""
+    cal = _calendar()
+    cutoff = pd.Timestamp(now)
+    session = cal.date_to_session(pd.Timestamp(cutoff.date()), direction="previous")
+    return cal.previous_session(session) if cal.session_close(session) > cutoff else session
+
+
+def regular_session_dates(start, end):
+    return [session.date() for session in _calendar().sessions_in_range(start, end)]
+
+
 def market_freshness(as_of, now, freshness):
     """Daily US index observations must cover the last completed session.
     Allow 60 minutes after scheduled close for publication.
     """
     cal = _calendar()
-    cutoff = pd.Timestamp(now - timedelta(hours=1))
-    day = pd.Timestamp(cutoff.date())
-    session = cal.date_to_session(day, direction="previous")
-    if cal.session_close(session) > cutoff:
-        session = cal.previous_session(session)
+    session = completed_market_session(now - timedelta(hours=1))
     expected = session.date()
     if as_of >= expected:
         return freshness, None
