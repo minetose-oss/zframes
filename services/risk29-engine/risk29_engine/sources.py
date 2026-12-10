@@ -5,6 +5,7 @@ import csv
 import html
 import io
 import logging
+import math
 import os
 import re
 import time
@@ -19,6 +20,7 @@ from zoneinfo import ZoneInfo
 import httpx
 import xlrd
 
+from .market_calendar import completed_market_session, regular_session_dates
 from .scoring import SeriesPoint
 
 logger = logging.getLogger(__name__)
@@ -28,6 +30,9 @@ FRED_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"
 # download open from GitHub-hosted runners (TLS completes, no body). This host
 # answers. The key is the FRED_API_KEY env var and is never logged.
 FRED_API_URL = "https://api.stlouisfed.org/fred/series/observations"
+FMP_SP500_EOD_URL = "https://financialmodelingprep.com/stable/historical-price-eod/full"
+FMP_SP500_SYMBOL = "^GSPC"
+FMP_SP500_SOURCE = "FMP S&P 500 EOD"
 # Official Nasdaq Composite daily closes. FRED's NASDAQCOM reprint of this
 # same index can stop several sessions behind Nasdaq's own history.
 NASDAQ_COMPOSITE_HISTORY_URL = "https://api.nasdaq.com/api/quote/COMP/historical"
@@ -664,7 +669,8 @@ class PublicSourceClient:
         # Risk29 only needs enough daily history for MA200 / 20-session momentum.
         # Asking FRED for the full lifetime of each series is needlessly heavy in
         # a serverless function and was observed to cause ReadTimeouts on Vercel.
-        today = datetime.now(timezone.utc).date()
+        now = datetime.now(timezone.utc)
+        today = now.date()
         start = today - timedelta(days=550)
         if self._fred_api_key():
             points = await self._fred_api(series_id, start, today)
@@ -672,9 +678,76 @@ class PublicSourceClient:
             points = await self._fred_graph(series_id, start, today)
         if series_id == "NASDAQCOM":
             points = await self._extend_nasdaq_composite(points, today)
+        if series_id == "SP500":
+            points = await self._extend_sp500(points, now)
         if series_id in {"VIXCLS", "DCOILWTICO"}:
             points = await self._extend_official_history(series_id, points, today)
         return points
+
+    async def _extend_sp500(self, points: list[SeriesPoint], now: datetime) -> list[SeriesPoint]:
+        """Extend FRED only with a complete, reconciled run of actual SPX closes."""
+        expected = completed_market_session(now).date()
+        base = [point for point in points if point.date <= expected]
+        last = base[-1].date if base else None
+        health = {"expectedSession": expected.isoformat(),
+                  "fredLastObservation": last.isoformat() if last else None,
+                  "lastObservation": last.isoformat() if last else None,
+                  "effectiveSource": "FRED" if base else None,
+                  "closeCoverage": "current" if last == expected else "delayed",
+                  "fallbackStatus": "not_needed"}
+        self.provider_health["SP500"] = health
+        if last == expected:
+            return base
+        # Only configure this dedicated secret if the license allows publishing
+        # derived series AND the close on the public Risk29 output.
+        key = os.getenv("RISK29_SP500_FMP_PUBLISH_KEY", "").strip()
+        if not key or not last:
+            health["fallbackStatus"] = "not_configured" if not key else "missing_fred_anchor"
+            return base
+        if (expected - last).days > 31:
+            health["fallbackStatus"] = "excessive_primary_lag"
+            return base
+        start = last - timedelta(days=14)
+        try:
+            payload = await self._get_json(FMP_SP500_EOD_URL, params={
+                "symbol": FMP_SP500_SYMBOL, "from": start.isoformat(),
+                "to": expected.isoformat(), "apikey": key,
+            })
+            extra = self._parse_sp500_eod(payload, start, expected)
+            sessions = regular_session_dates(start, expected)
+            overlap = {point.date: point.value for point in base if point.date in sessions}
+            comparable = [day for day in sessions if day in overlap and day in extra]
+            if len(comparable) < 2 or last not in comparable or any(
+                abs(extra[day] - overlap[day]) > 0.01 for day in comparable
+            ):
+                raise ValueError("unreconciled overlap")
+            required = [day for day in sessions if day > last]
+            if not required or any(day not in extra for day in required):
+                raise ValueError("incomplete fallback coverage")
+        except asyncio.CancelledError:
+            raise
+        except (httpx.HTTPError, ValueError, TypeError, OSError):
+            # Do not log exceptions embedding authenticated request URLs.
+            health["fallbackStatus"] = "unverified"
+            return base
+        health.update(lastObservation=expected.isoformat(), effectiveSource=FMP_SP500_SOURCE,
+                      closeCoverage="current", fallbackStatus="reconciled")
+        return [*base, *(SeriesPoint(day, extra[day], FMP_SP500_SOURCE) for day in required)]
+
+    @staticmethod
+    def _parse_sp500_eod(payload: object, start: date, end: date) -> dict[date, float]:
+        if not isinstance(payload, list) or not payload:
+            raise ValueError("unexpected SPX EOD response")
+        closes = {}
+        for row in payload:
+            if not isinstance(row, dict) or row.get("symbol") != FMP_SP500_SYMBOL:
+                raise ValueError("unexpected SPX symbol")
+            day = date.fromisoformat(str(row.get("date")))
+            value = float(str(row.get("close")))
+            if not math.isfinite(value) or value <= 0 or day in closes or not start <= day <= end:
+                raise ValueError("invalid SPX close")
+            closes[day] = value
+        return closes
 
     async def _fred_graph(self, series_id: str, start: date, today: date) -> list[SeriesPoint]:
         async with self._fred_semaphore:

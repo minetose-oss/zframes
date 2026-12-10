@@ -5,12 +5,14 @@ import asyncio
 import os
 import json
 import tempfile
+from datetime import datetime
 from pathlib import Path
 
 import httpx
 
 from .briefing import build_material_alert, build_thai_brief
 from .engine import Risk29Engine
+from .market_calendar import completed_market_session
 from .models import Risk29History, Risk29Snapshot
 from .sources import PublicSourceClient
 
@@ -121,6 +123,25 @@ async def publish(
         oil = next((s for s in snapshot.signals if s.id == "oil_shock"), None)
         if "DCOILWTICO" in providers and oil is not None:
             providers["DCOILWTICO"]["dataFreshness"] = oil.freshness
+        expected = completed_market_session(datetime.fromisoformat(snapshot.generatedAt)).date()
+        close_signals = {}
+        for signal in snapshot.signals:
+            if signal.id not in {"sp500_trend", "nasdaq_trend", "vix"}:
+                continue
+            close_signals[signal.id] = {
+                "asOf": signal.asOf,
+                "source": signal.source,
+                "matchesExpectedSession": signal.asOf == expected.isoformat()
+                and signal.value is not None and signal.state != "unavailable"
+                and signal.freshness in {"fresh", "delayed"},
+            }
+        providers["US_REGULAR_CLOSE"] = {
+            "expectedSession": expected.isoformat(),
+            "status": "complete" if len(close_signals) == 3 and all(
+                item["matchesExpectedSession"] for item in close_signals.values()
+            ) else "incomplete",
+            "signals": close_signals,
+        }
         (output_dir / "provider-health.json").write_text(
             json.dumps({"generatedAt": str(snapshot.generatedAt), "providers": providers}, indent=2) + "\n"
         )
