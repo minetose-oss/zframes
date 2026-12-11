@@ -1,10 +1,12 @@
 {
   "schemaVersion": "1",
-  "generatedAt": "2026-12-11T12:12:09.565114+00:00",
-  "shouldNotify": false,
-  "severity": "clear",
-  "score": 47.47,
+  "generatedAt": "2026-12-11T22:42:39.059006+00:00",
+  "shouldNotify": true,
+  "severity": "review",
+  "score": 47.87,
   "state": "watch",
-  "reasons": [],
-  "messageThai": "Risk29 WATCH 47.5 — ไม่มี Material Change"
+  "reasons": [
+    "มี material signal change 3 รายการ"
+  ],
+  "messageThai": "Risk29 WATCH 47.9 — มี material signal change 3 รายการ"
 }
