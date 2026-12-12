@@ -1,9 +1,9 @@
 {
   "schemaVersion": "1",
-  "generatedAt": "2026-12-11T22:42:39.059006+00:00",
+  "generatedAt": "2026-12-12T08:14:13.801132+00:00",
   "shouldNotify": true,
   "severity": "review",
-  "score": 47.87,
+  "score": 47.85,
   "state": "watch",
   "reasons": [
     "มี material signal change 3 รายการ"
