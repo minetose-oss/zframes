@@ -1,10 +1,10 @@
 {
   "schemaVersion": "1",
-  "generatedAt": "2026-12-13T10:08:51.366685+00:00",
+  "generatedAt": "2026-12-14T10:55:38.939457+00:00",
   "shouldNotify": false,
   "severity": "clear",
-  "score": 47.76,
+  "score": 47.68,
   "state": "watch",
   "reasons": [],
-  "messageThai": "Risk29 WATCH 47.8 — ไม่มี Material Change"
+  "messageThai": "Risk29 WATCH 47.7 — ไม่มี Material Change"
 }
