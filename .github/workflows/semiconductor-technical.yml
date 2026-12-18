@@ -1,6 +1,12 @@
 name: Semiconductor Technical Data
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/semiconductor-technical.yml
+      - risk29/live_semiconductor.py
+      - risk29/decision_validation.py
   schedule:
     - cron: "17 0 * * 2-6"
     - cron: "13 1 * * 2-6"
@@ -11,6 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   refresh:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
