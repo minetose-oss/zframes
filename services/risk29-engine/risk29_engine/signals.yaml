@@ -655,7 +655,8 @@ signals:
       - [2.0, 75]
       - [3.0, 100]
     freshness:
-      # COT positions are dated Tuesday and normally released Friday.
+      # CFTC moved to semiweekly releases on 2026-12-16.
+      # Retain a weekly sample; official release calendar may shift holidays.
       fresh_hours: 168
       delayed_hours: 336
 

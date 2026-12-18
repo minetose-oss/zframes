@@ -445,10 +445,13 @@ async def test_cftc_official_api_uses_exact_contract_and_full_lookback(monkeypat
     client = PublicSourceClient()
     rows = [_official_cftc_row((date(2026, 12, 14) - timedelta(weeks=i)).isoformat(), str(500 + i))
             for i in range(220)]
+    # A second observation in the same ISO week must not shorten the 3Y lookback.
+    rows.append(_official_cftc_row("2026-12-16", "550"))
     load = AsyncMock(return_value=rows)
     monkeypatch.setattr(client, "_get_json", load)
     result = await client.cftc_equity_positioning()
-    assert result[-1].date == date(2026, 12, 14)
+    assert result[-1].date == date(2026, 12, 16)
+    assert result[-2].date == date(2026, 12, 7)
     assert load.call_args.args[0] == "https://publicreporting.cftc.gov/resource/gpe5-46if.json"
     assert load.call_args.kwargs["params"]["cftc_contract_market_code"] == "13874+"
     load.return_value = rows[:155]

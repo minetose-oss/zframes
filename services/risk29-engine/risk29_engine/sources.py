@@ -1257,13 +1257,22 @@ class PublicSourceClient:
         """Query CFTC's futures-only PRE directly; never silently use a mirror."""
         payload = await self._get_json(
             CFTC_SP500_TFF_API_URL,
-            params={"cftc_contract_market_code": "13874+", "$limit": "260",
+            params={"cftc_contract_market_code": "13874+", "$limit": "600",
                     "$order": "report_date_as_yyyy_mm_dd DESC",
                     "$select": "cftc_contract_market_code,report_date_as_yyyy_mm_dd,open_interest_all,"
                                "lev_money_positions_long,lev_money_positions_short"},
         )
         raw = self._parse_cftc_official(payload, datetime.now(timezone.utc).date())
-        return self._rolling_zscore_points(raw, min_observations=156)
+        # CFTC switched to twice-weekly publication on 2026-12-16.
+        # Keep a weekly sample (latest report in each ISO week, including the
+        # current partial week) so 156 observations still mean about 3 years.
+        weekly = {}
+        for point in raw:
+            monday = point.date - timedelta(days=point.date.weekday())
+            weekly[monday] = point
+        return self._rolling_zscore_points(
+            [weekly[d] for d in sorted(weekly)], min_observations=156
+        )
 
     @staticmethod
     def _parse_cboe_put_call_html(text: str) -> list[SeriesPoint]:
