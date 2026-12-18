@@ -8,6 +8,8 @@ name: Risk29 Phase 3 scheduler
 on:
   schedule:
     - cron: "30 23 * * *"
+    # Catch up after the latest US cash close and before the 08:40 Bangkok brief.
+    - cron: "47 0 * * 2-6"
     - cron: "0 6 * * 1-5"
     # Additional polling, not an asserted EIA release time (UTC).
     - cron: "20 16,20 * * 1-5"

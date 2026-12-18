@@ -5,6 +5,7 @@ import csv
 import html
 import io
 import logging
+import math
 import os
 import re
 import time
@@ -56,12 +57,9 @@ FORWARD_PE_SOURCE_URL = (
     "https://github.com/AlphaLabX1/forward-pe-viewer/blob/main/"
     "data/20052_sandp_500.csv"
 )
-CFTC_SP500_TFF_CSV_URL = (
-    "https://raw.githubusercontent.com/MFlab-inc/CFTC-COT/"
-    "main/data/csv/sp500_tff.csv"
-)
+CFTC_SP500_TFF_API_URL = "https://publicreporting.cftc.gov/resource/gpe5-46if.json"
 CFTC_SP500_TFF_SOURCE_URL = (
-    "https://github.com/MFlab-inc/CFTC-COT/blob/main/data/csv/sp500_tff.csv"
+    "https://publicreporting.cftc.gov/Commitments-of-Traders/TFF-Futures-Only/gpe5-46if"
 )
 CBOE_DAILY_STATS_URL = "https://www.cboe.com/markets/us/options/market-statistics/daily"
 AAII_SENTIMENT_URL = "https://www.aaii.com/sentimentsurvey/sent_results"
@@ -1233,17 +1231,48 @@ class PublicSourceClient:
             raise ValueError("rolling z-score: too few scored observations")
         return output
 
-    async def cftc_equity_positioning(self) -> list[SeriesPoint]:
-        """
-        Return S&P 500 leveraged-money positioning as a rolling 3-year z-score.
+    @staticmethod
+    def _parse_cftc_official(payload: object, today: date) -> list[SeriesPoint]:
+        """Keep precisely the consolidated futures-only contract used by the model."""
+        if not isinstance(payload, list):
+            raise ValueError("CFTC: invalid response")
+        observations = {}
+        for row in payload:
+            try:
+                if row["cftc_contract_market_code"] != "13874+":
+                    raise ValueError("wrong contract")
+                observed = date.fromisoformat(row["report_date_as_yyyy_mm_dd"][:10])
+                oi = float(row["open_interest_all"])
+                long = float(row["lev_money_positions_long"])
+                short = float(row["lev_money_positions_short"])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ValueError("CFTC: invalid contract or observation") from exc
+            if (observed > today or observed in observations or not all(map(math.isfinite, (oi, long, short)))
+                    or oi <= 0 or min(long, short) < 0 or max(long, short) > oi):
+                raise ValueError("CFTC: invalid or duplicate observation")
+            observations[observed] = SeriesPoint(observed, 100.0 * (long - short) / oi)
+        return [observations[d] for d in sorted(observations)]
 
-        The GitHub transport mirror is built from the official CFTC Traders in
-        Financial Futures futures-only report. We normalize leveraged-money net
-        contracts by total open interest before z-scoring over 156 weeks.
-        """
-        text = await self._get_text(CFTC_SP500_TFF_CSV_URL)
-        raw = self._parse_cftc_sp500_tff_csv(text)
-        return self._rolling_zscore_points(raw)
+    async def cftc_equity_positioning(self) -> list[SeriesPoint]:
+        """Query CFTC's futures-only PRE directly; never silently use a mirror."""
+        payload = await self._get_json(
+            CFTC_SP500_TFF_API_URL,
+            params={"cftc_contract_market_code": "13874+", "$limit": "600",
+                    "$order": "report_date_as_yyyy_mm_dd DESC",
+                    "$select": "cftc_contract_market_code,report_date_as_yyyy_mm_dd,open_interest_all,"
+                               "lev_money_positions_long,lev_money_positions_short"},
+        )
+        raw = self._parse_cftc_official(payload, datetime.now(timezone.utc).date())
+        # CFTC switched to twice-weekly publication on 2026-12-16.
+        # Keep a weekly sample (latest report in each ISO week, including the
+        # current partial week) so 156 observations still mean about 3 years.
+        weekly = {}
+        for point in raw:
+            monday = point.date - timedelta(days=point.date.weekday())
+            weekly[monday] = point
+        return self._rolling_zscore_points(
+            [weekly[d] for d in sorted(weekly)], min_observations=156
+        )
 
     @staticmethod
     def _parse_cboe_put_call_html(text: str) -> list[SeriesPoint]:

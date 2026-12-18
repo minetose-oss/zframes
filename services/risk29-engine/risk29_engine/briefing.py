@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal
+
+from .market_calendar import completed_session
 
 from .models import (
     Risk29HistoryPoint,
@@ -114,18 +117,42 @@ def _top_drivers(snapshot: Risk29Snapshot, limit: int = 3) -> list[str]:
     return [label for _, label in ranked[:limit]]
 
 
+CORE_MARKET_IDS = ("sp500_trend", "nasdaq_trend", "vix")
+
+
+def _core_market_health(snapshot: Risk29Snapshot) -> dict | None:
+    by_id = {signal.id: signal for signal in snapshot.signals}
+    if snapshot.health.total != 29 and not any(key in by_id for key in CORE_MARKET_IDS):
+        return None
+    expected = completed_session(datetime.fromisoformat(snapshot.generatedAt.replace("Z", "+00:00"))).isoformat()
+    observed = {key: by_id[key].asOf if key in by_id else None for key in CORE_MARKET_IDS}
+    missing = [
+        key for key in CORE_MARKET_IDS
+        if key not in by_id or observed[key] != expected
+        or by_id[key].freshness != "fresh" or by_id[key].riskScore is None
+        or by_id[key].value is None or by_id[key].state == "unavailable"
+    ]
+    return {"expectedSession": expected, "observedSessions": observed,
+            "currentCount": len(CORE_MARKET_IDS) - len(missing),
+            "total": len(CORE_MARKET_IDS), "pass": not missing, "pending": missing}
+
+
+def _is_health_issue(signal) -> bool:
+    return (signal.state == "unavailable" or signal.freshness in {"stale", "error"}
+            or (signal.id in CORE_MARKET_IDS and signal.freshness != "fresh"))
+
+
 def build_thai_brief(
     snapshot: Risk29Snapshot,
     previous: Risk29HistoryPoint | None = None,
 ) -> Risk29ThaiBrief:
-    issues = sum(
-        signal.state == "unavailable"
-        or signal.freshness in {"stale", "error"}
-        for signal in snapshot.signals
-    )
+    core = _core_market_health(snapshot)
+    core_pending = core is not None and not core["pass"]
+    issues = sum(_is_health_issue(signal) for signal in snapshot.signals)
+    delayed = sum(signal.freshness == "delayed" for signal in snapshot.signals)
     confidence: Literal["normal", "degraded"] = (
         "degraded"
-        if issues > 0 or snapshot.score is None or snapshot.state == "unavailable"
+        if issues > 0 or delayed > 0 or core_pending or snapshot.score is None or snapshot.state == "unavailable"
         else "normal"
     )
 
@@ -158,16 +185,20 @@ def build_thai_brief(
         why_parts.append(f"ตัวขับเคลื่อนหลัก: {', '.join(drivers)}")
     if issues:
         why_parts.append(f"มีข้อมูลที่ต้องตรวจสอบ {issues} รายการ")
+    if delayed:
+        why_parts.append(f"ข้อมูลล่าช้า {delayed} รายการ")
+    if core_pending:
+        why_parts.append(f"ราคาปิดยังไม่ครบ {core['currentCount']}/3 (รอบ {core['expectedSession']})")
     why = " · ".join(why_parts) if why_parts else "ยังไม่มีรายละเอียดตัวขับเคลื่อนที่ใช้งานได้"
 
     return Risk29ThaiBrief(
         generatedAt=snapshot.generatedAt,
         score=snapshot.score,
         state=snapshot.state,
-        posture=_POSTURE[snapshot.state],
+        posture=_POSTURE["unavailable" if core_pending else snapshot.state],
         whatChanged=what_changed,
         why=why,
-        actionToday=_ACTION[snapshot.state],
+        actionToday=_ACTION["unavailable" if core_pending else snapshot.state],
         confidence=confidence,
         topDrivers=drivers,
     )
@@ -197,15 +228,13 @@ def build_material_alert(
     issue_states = {
         signal.id: (signal.state, signal.freshness)
         for signal in snapshot.signals
-        if signal.state == "unavailable"
-        or signal.freshness in {"stale", "error"}
+        if _is_health_issue(signal)
     }
     previous_issue_states = (
         {
             signal.id: (signal.state, signal.freshness)
             for signal in previous_snapshot.signals
-            if signal.state == "unavailable"
-            or signal.freshness in {"stale", "error"}
+            if _is_health_issue(signal)
         }
         if previous_snapshot is not None
         else {}

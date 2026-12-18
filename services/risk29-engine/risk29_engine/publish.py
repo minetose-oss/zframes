@@ -9,7 +9,7 @@ from pathlib import Path
 
 import httpx
 
-from .briefing import build_material_alert, build_thai_brief
+from .briefing import _core_market_health, build_material_alert, build_thai_brief
 from .engine import Risk29Engine
 from .models import Risk29History, Risk29Snapshot
 from .sources import PublicSourceClient
@@ -122,7 +122,8 @@ async def publish(
         if "DCOILWTICO" in providers and oil is not None:
             providers["DCOILWTICO"]["dataFreshness"] = oil.freshness
         (output_dir / "provider-health.json").write_text(
-            json.dumps({"generatedAt": str(snapshot.generatedAt), "providers": providers}, indent=2) + "\n"
+            json.dumps({"generatedAt": str(snapshot.generatedAt), "providers": providers,
+                        "coreMarketSession": _core_market_health(snapshot)}, indent=2) + "\n"
         )
         return snapshot
 

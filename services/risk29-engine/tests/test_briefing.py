@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from risk29_engine.briefing import build_material_alert, build_thai_brief
+from risk29_engine.briefing import _core_market_health, build_material_alert, build_thai_brief
 from risk29_engine.models import (
     Risk29Category,
     Risk29Change,
@@ -159,3 +159,28 @@ def test_material_alert_fires_when_data_issue_is_new() -> None:
     )
     assert alert.shouldNotify is True
     assert any("data-health issue" in reason for reason in alert.reasons)
+
+
+def test_late_core_session_blocks_action_even_with_usable_values():
+    snapshot = _snapshot()
+    snapshot.generatedAt = "2026-12-18T01:00:00+00:00"
+    for signal, name in zip(snapshot.signals, ("sp500_trend", "nasdaq_trend", "vix")):
+        signal.id = name
+        signal.asOf = "2026-12-16"
+        signal.freshness = "fresh"
+    brief = build_thai_brief(snapshot)
+    assert brief.confidence == "degraded"
+    assert _core_market_health(snapshot)["currentCount"] == 0
+    assert _core_market_health(snapshot)["expectedSession"] == "2026-12-17"
+    assert "พักการปรับพอร์ต" in brief.actionToday
+    for signal in snapshot.signals[:3]:
+        signal.asOf = "2026-12-17"
+    brief = build_thai_brief(snapshot)
+    assert _core_market_health(snapshot)["pass"] is True
+    assert brief.confidence == "normal"
+
+
+def test_delayed_signal_is_not_normal_confidence():
+    snapshot = _snapshot()
+    snapshot.signals[0].freshness = "delayed"
+    assert build_thai_brief(snapshot).confidence == "degraded"
