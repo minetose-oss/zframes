@@ -640,7 +640,7 @@ signals:
   - id: cftc_equity_positioning
     label: CFTC Equity Positioning
     category: sentiment
-    source: CFTC TFF mirror via GitHub
+    source: CFTC TFF Futures Only (official PRE API)
     source_series: S&P 500 leveraged-money net / open interest, 3Y z-score
     unit: z-score
     fetch: cftc_equity_positioning

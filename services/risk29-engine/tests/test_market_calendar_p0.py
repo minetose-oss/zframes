@@ -20,3 +20,13 @@ def test_thanksgiving_and_early_close():
 def test_publication_grace():
     now = datetime(2026, 11, 24, 21, 30, tzinfo=timezone.utc)
     assert market_freshness(date(2026, 11, 23), now, "fresh") == ("fresh", None)
+
+
+def test_unclosed_or_non_session_is_not_fresh():
+    import pytest
+
+    now = datetime(2026, 12, 17, 20, 35, tzinfo=timezone.utc)
+    with pytest.raises(ValueError, match="unfinished"):
+        market_freshness(date(2026, 12, 17), now, "fresh")
+    with pytest.raises(ValueError, match="Invalid"):
+        market_freshness(date(2026, 12, 13), now, "fresh")

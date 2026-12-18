@@ -295,7 +295,7 @@ class Risk29Engine:
                 float(freshness_cfg.get("delayed_hours", 120)),
             )
             freshness_reason = None
-            if signal_id in {"sp500_trend", "nasdaq_trend", "vix"}:
+            if signal_id in {"sp500_trend", "nasdaq_trend", "vix", "realized_volatility_regime"}:
                 freshness, freshness_reason = market_freshness(latest.date, now, freshness)
             if signal_id == "oil_shock":
                 freshness, release_reason = self._oil_release_freshness(freshness, now)

@@ -418,3 +418,39 @@ def test_fred_api_parser_fails_closed_without_observations():
             "SP500",
             {"observations": [{"date": "2026-11-27", "value": "."}]},
         )
+
+
+def _official_cftc_row(observed="2026-12-14", short="500"):
+    return {"cftc_contract_market_code": "13874+", "report_date_as_yyyy_mm_dd": observed + "T00:00:00.000",
+            "open_interest_all": "2000", "lev_money_positions_long": "100", "lev_money_positions_short": short}
+
+
+def test_cftc_official_contract_and_normalization():
+    row = _official_cftc_row()
+    parse = PublicSourceClient._parse_cftc_official
+    points = parse([row], date(2026, 12, 18))
+    assert points[0].value == -20
+    with pytest.raises(ValueError, match="invalid contract"):
+        parse([{**row, "cftc_contract_market_code": "13874A"}], date(2026, 12, 18))
+    with pytest.raises(ValueError, match="duplicate"):
+        parse([row, row], date(2026, 12, 18))
+    with pytest.raises(ValueError, match="duplicate"):
+        parse([_official_cftc_row(short="NaN")], date(2026, 12, 18))
+
+
+@pytest.mark.asyncio
+async def test_cftc_official_api_uses_exact_contract_and_full_lookback(monkeypatch):
+    from datetime import timedelta
+
+    client = PublicSourceClient()
+    rows = [_official_cftc_row((date(2026, 12, 14) - timedelta(weeks=i)).isoformat(), str(500 + i))
+            for i in range(220)]
+    load = AsyncMock(return_value=rows)
+    monkeypatch.setattr(client, "_get_json", load)
+    result = await client.cftc_equity_positioning()
+    assert result[-1].date == date(2026, 12, 14)
+    assert load.call_args.args[0] == "https://publicreporting.cftc.gov/resource/gpe5-46if.json"
+    assert load.call_args.kwargs["params"]["cftc_contract_market_code"] == "13874+"
+    load.return_value = rows[:155]
+    with pytest.raises(ValueError, match="insufficient history"):
+        await client.cftc_equity_positioning()
