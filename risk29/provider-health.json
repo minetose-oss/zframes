@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-18T20:33:01.086453+00:00",
+  "generatedAt": "2026-12-19T02:26:41.148626+00:00",
   "providers": {
     "DCOILWTICO": {
       "provider": "EIA",
@@ -19,15 +19,18 @@
     }
   },
   "coreMarketSession": {
-    "expectedSession": "2026-12-17",
+    "expectedSession": "2026-12-18",
     "observedSessions": {
       "sp500_trend": "2026-12-17",
       "nasdaq_trend": "2026-12-17",
-      "vix": "2026-12-17"
+      "vix": "2026-12-18"
     },
-    "currentCount": 3,
+    "currentCount": 1,
     "total": 3,
-    "pass": true,
-    "pending": []
+    "pass": false,
+    "pending": [
+      "sp500_trend",
+      "nasdaq_trend"
+    ]
   }
 }
