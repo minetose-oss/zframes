@@ -1,16 +1,16 @@
 {
-  "generatedAt": "2026-12-23T07:16:27.729114+00:00",
-  "expectedSession": "2026-12-22",
+  "generatedAt": "2026-12-24T05:58:18.684441+00:00",
+  "expectedSession": "2026-12-23",
   "provider": "Stooq",
   "providerType": "daily historical OHLCV",
   "symbols": {
     "SMH": {
       "status": "TECHNICAL DATA GAP",
-      "reason": "<urlopen error timed out>"
+      "reason": "provider unavailable or invalid CSV"
     },
     "SOXX": {
       "status": "TECHNICAL DATA GAP",
-      "reason": "<urlopen error timed out>"
+      "reason": "provider unavailable or invalid CSV"
     }
   },
   "overall": "TECHNICAL DATA GAP"
