@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-24T03:34:12.063599+00:00",
+  "generatedAt": "2026-12-24T06:47:58.134952+00:00",
   "providers": {
     "DCOILWTICO": {
       "provider": "EIA",
@@ -22,14 +22,12 @@
     "expectedSession": "2026-12-23",
     "observedSessions": {
       "sp500_trend": "2026-12-23",
-      "nasdaq_trend": "2026-12-22",
+      "nasdaq_trend": "2026-12-23",
       "vix": "2026-12-23"
     },
-    "currentCount": 2,
+    "currentCount": 3,
     "total": 3,
-    "pass": false,
-    "pending": [
-      "nasdaq_trend"
-    ]
+    "pass": true,
+    "pending": []
   }
 }
