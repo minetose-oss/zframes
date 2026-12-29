@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 from risk29_engine.daily_recovery import (
-    PublicationInputs, coverage_receipt, real_points, reconcile, sofr_points,
+    PublicationInputs, coverage_receipt, real_csv, real_points, reconcile, sofr_points,
 )
 from risk29_engine.scoring import SeriesPoint, spread_series
 
@@ -26,6 +26,10 @@ class Checks(unittest.TestCase):
     def test_real_only(self):
         self.assertEqual(real_points(XML)[0].value, 1.9)
         self.assertEqual(real_points(XML.replace("TC_10YEAR", "TC_5YEAR")), [])
+
+    def test_real_csv_rejects_nominal(self):
+        with self.assertRaises(ValueError):
+            real_csv("Date,2 YR,5 YR,10 YR\n12/28/2026,1,2,3")
 
     def test_no_splicing(self):
         for extra in [[], [point(24)], BASE + [point(24)], [point(23), point(24, 3)],
@@ -81,6 +85,16 @@ class Recovery(unittest.IsolatedAsyncioTestCase):
         self.client._get_json = AsyncMock(side_effect=TimeoutError("private"))
         self.assertEqual(await self.feed.fred("SOFR"), BASE)
         self.assertNotIn("private", json.dumps(self.feed.checks))
+
+    async def test_verified_real_yield_extension(self):
+        self.client._get_text = AsyncMock(return_value=(
+            "Date,5 YR,7 YR,10 YR,20 YR,30 YR\n"
+            "12/28/2026,2,2,2.6,3,3\n12/24/2026,2,2,2.5,3,3\n12/23/2026,2,2,2.5,3,3"
+        ))
+        points = await self.feed.fred("DFII10")
+        self.assertEqual(points[-1].value, 2.6)
+        self.assertEqual(points[-1].date, point(28).date)
+        self.assertEqual(self.feed.checks["DFII10"]["status"], "extended")
 
     async def test_no_retry_current(self):
         self.client.fred.return_value = BASE + [point(28)]

@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import asyncio
+import csv
+import io
 import math
 import xml.etree.ElementTree as ET
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -14,6 +16,9 @@ from .scoring import SeriesPoint
 SOFR_URL = "https://markets.newyorkfed.org/api/rates/secured/sofr/last/10.json"
 REAL_URL = ("https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
             "pages/xml?data=daily_treasury_real_yield_curve&field_tdr_date_value=")
+REAL_CSV = ("https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
+            "daily-treasury-rates.csv/{year}/all?type=daily_treasury_real_yield_curve"
+            "&field_tdr_date_value={year}&page&_format=csv")
 REAL_SOURCE = "US Treasury 10Y par real yield"
 DAILY = frozenset({"SP500", "DFII10", "SOFR", "IORB", "BAA10Y", "BAMLH0A0HYM2",
                    "BAMLC0A0CM", "BAMLH0A3HYC", "BAMLH0A1HYBB"})
@@ -29,6 +34,15 @@ def real_points(body):
         if stamp and value and value.strip():
             points.append(SeriesPoint(date.fromisoformat(stamp[:10]), float(value), REAL_SOURCE))
     return points
+
+
+def real_csv(body):
+    rows = csv.DictReader(io.StringIO(body.lstrip("\ufeff")))
+    if rows.fieldnames != ["Date", "5 YR", "7 YR", "10 YR", "20 YR", "30 YR"]:
+        raise ValueError("Unexpected Treasury real yield schema")
+    return [SeriesPoint(datetime.strptime(row["Date"], "%m/%d/%Y").date(),
+                        float(row["10 YR"]), REAL_SOURCE) for row in rows
+            if row.get("10 YR") not in ("", "N/A", "NA", None)]
 
 
 def sofr_points(payload):
@@ -117,7 +131,18 @@ class PublicationInputs:
                     check["route"] = REAL_SOURCE
                     extra = []
                     for year in sorted({base[-2].date.year, end.year}):
-                        extra.extend(real_points(await self.client._get_text(REAL_URL + str(year))))
+                        try:
+                            yearly = real_csv(await self.client._get_text(REAL_CSV.format(year=year)))
+                        except FETCH_ERRORS + (csv.Error,):
+                            yearly = []
+                        if not yearly or max(p.date for p in yearly) <= last:
+                            try:
+                                xml = real_points(await self.client._get_text(REAL_URL + str(year)))
+                                if xml and (not yearly or max(p.date for p in xml) > max(p.date for p in yearly)):
+                                    yearly = xml
+                            except FETCH_ERRORS:
+                                pass
+                        extra.extend(yearly)
                     extra = [p for p in extra if p.date <= end]
                 elif self.client._fred_api_key():
                     # Recheck a short observation window, avoiding a cached 550-day response.
