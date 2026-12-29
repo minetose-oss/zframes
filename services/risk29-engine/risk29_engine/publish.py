@@ -5,11 +5,14 @@ import asyncio
 import os
 import json
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
 
 from .briefing import _core_market_health, build_material_alert, build_thai_brief
+from .daily_recovery import PublicationInputs, coverage_receipt
+from .market_calendar import completed_session, _calendar
 from .engine import Risk29Engine
 from .models import Risk29History, Risk29Snapshot
 from .sources import PublicSourceClient
@@ -82,8 +85,14 @@ async def publish(
             timeout_seconds=float(os.getenv("RISK29_PUBLISH_HTTP_TIMEOUT_SECONDS", "20")),
             retry_attempts=int(os.getenv("RISK29_PUBLISH_RETRY_ATTEMPTS", "2")),
         )
+        now = datetime.now(timezone.utc)
+        inputs = PublicationInputs(
+            source_client, now, completed_session(now),
+            lambda start, end: {s.date() for s in _calendar().sessions_in_range(
+                start.isoformat(), end.isoformat())},
+        )
         engine = Risk29Engine(
-            source_client,
+            inputs,
             data_dir=data_dir,
             refresh_seconds=1,
         )
@@ -92,13 +101,9 @@ async def publish(
         previous_snapshot = engine.store.load_latest()
         snapshot = await engine.latest(force=True)
 
-        usable = sum(
-            signal.state != "unavailable"
-            and signal.freshness in {"fresh", "delayed"}
-            and signal.value is not None
-            and signal.riskScore is not None
-            for signal in snapshot.signals
-        )
+        receipt = coverage_receipt(snapshot, inputs.checks)
+        usable = receipt["usable"]
+        print("Risk29 coverage " + json.dumps(receipt, sort_keys=True), flush=True)
         if snapshot.score is None or usable < minimum_available:
             raise RuntimeError(
                 "Refusing to publish low-coverage Risk29 snapshot: "
@@ -123,7 +128,7 @@ async def publish(
             providers["DCOILWTICO"]["dataFreshness"] = oil.freshness
         (output_dir / "provider-health.json").write_text(
             json.dumps({"generatedAt": str(snapshot.generatedAt), "providers": providers,
-                        "coreMarketSession": _core_market_health(snapshot)}, indent=2) + "\n"
+                        "coverage": receipt, "coreMarketSession": _core_market_health(snapshot)}, indent=2) + "\n"
         )
         return snapshot
 
