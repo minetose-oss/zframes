@@ -69,6 +69,33 @@ class Recovery(unittest.IsolatedAsyncioTestCase):
         self.feed = PublicationInputs(self.client, datetime(2026, 12, 29, 6, tzinfo=timezone.utc),
                                       point(28).date, lambda start, end: {point(i).date for i in (23, 24, 28)})
 
+    async def test_oil_consumers_share_completed_release_record(self):
+        from risk29_engine.scoring import hold_until_scheduled_release
+
+        self.client.provider_health = {}
+
+        async def oil(series):
+            record = {"releaseStatus": "UNKNOWN"}
+            self.client.provider_health[series] = record
+            await asyncio.sleep(0)
+            record.update(releaseStatus="AWAITING_RELEASE", nextReleaseDate="2026-12-30")
+            return BASE
+
+        self.client.fred.side_effect = oil
+        first, second = await asyncio.gather(self.feed.fred("DCOILWTICO"), self.feed.fred("DCOILWTICO"))
+        self.assertIs(first, second)
+        self.client.fred.assert_awaited_once_with("DCOILWTICO")
+        record = self.feed.provider_health["DCOILWTICO"]
+        for today, expected in [(date(2026, 12, 29), "delayed"), (date(2026, 12, 31), "stale")]:
+            status, _ = hold_until_scheduled_release("stale", record["releaseStatus"],
+                                                   date.fromisoformat(record["nextReleaseDate"]), today)
+            self.assertEqual(status, expected)
+
+    async def test_identical_short_spx_window_is_no_update(self):
+        self.client._fred_api.return_value = BASE
+        self.assertEqual(await self.feed.fred("SP500"), BASE)
+        self.assertEqual(self.feed.checks["SP500"]["status"], "no_new_observation")
+
     async def test_spx_one_read_per_run(self):
         outcomes = await asyncio.gather(*(self.feed.fred("SP500") for _ in range(3)))
         self.assertIs(outcomes[0], outcomes[2])
