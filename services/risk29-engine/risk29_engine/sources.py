@@ -32,6 +32,9 @@ FRED_API_URL = "https://api.stlouisfed.org/fred/series/observations"
 # Official Nasdaq Composite daily closes. FRED's NASDAQCOM reprint of this
 # same index can stop several sessions behind Nasdaq's own history.
 NASDAQ_COMPOSITE_HISTORY_URL = "https://api.nasdaq.com/api/quote/COMP/historical"
+# Eulerpool S&P 500 daily closes. FRED SP500 can lag the cash close. The key
+# is the EULERPOOL_API_KEY env var, sent as a Bearer header, and is never logged.
+EULERPOOL_SP500_URL = "https://api.eulerpool.com/api/1/index/quotes/sp500"
 OFR_URL = "https://www.financialresearch.gov/financial-stress-index/data/fsi.csv"
 LBMA_GOLD_URL = "https://prices.lbma.org.uk/json/gold_pm.json"
 SHILLER_PAGE_URL = "https://shillerdata.com/"
@@ -83,11 +86,25 @@ TREASURY_RATES_ROOT = (
 TREASURY_CURRENT_URL = (
     "https://home.treasury.gov/api/rates/daily_treasury_yield_curve/current.json"
 )
+TREASURY_REAL_YIELD_CSV_URL = (
+    "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
+    "daily-treasury-rates.csv/{year}/all?type=daily_treasury_real_yield_curve"
+    "&field_tdr_date_value={year}&page&_format=csv"
+)
+TREASURY_REAL_YIELD_XML_URL = (
+    "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
+    "pages/xml?data=daily_treasury_real_yield_curve&field_tdr_date_value_month={yyyymm}"
+)
+TREASURY_REAL_YIELD_PAGE_URL = (
+    "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
+    "TextView?type=daily_treasury_real_yield_curve"
+)
 
 
 class SourceClient(Protocol):
     async def fred(self, series_id: str) -> list[SeriesPoint]: ...
     async def treasury_curve(self) -> list[SeriesPoint]: ...
+    async def treasury_real_yield(self) -> list[SeriesPoint]: ...
     async def ofr(self) -> list[SeriesPoint]: ...
     async def lbma_gold(self) -> list[SeriesPoint]: ...
     async def shiller(self, metric: str) -> list[SeriesPoint]: ...
@@ -125,6 +142,13 @@ class PublicSourceClient:
     _gpr_cache: list[SeriesPoint] | None = field(default=None, init=False, repr=False)
     _gpr_cache_loaded_at: float = field(default=0.0, init=False, repr=False)
     _fred_api_announced: bool = field(default=False, init=False, repr=False)
+    _eulerpool_lock: asyncio.Lock = field(
+        default_factory=asyncio.Lock, init=False, repr=False
+    )
+    _eulerpool_sp500_attempted: bool = field(default=False, init=False, repr=False)
+    _eulerpool_sp500_cache: list[SeriesPoint] | None = field(
+        default=None, init=False, repr=False
+    )
 
     async def _get_text(self, url: str, *, params: dict[str, str] | None = None) -> str:
         timeout = httpx.Timeout(self.timeout_seconds, connect=min(10.0, self.timeout_seconds))
@@ -194,25 +218,36 @@ class PublicSourceClient:
         assert last_error is not None
         raise last_error
 
-    async def _get_json(self, url: str, *, params: dict[str, str] | None = None):
+    async def _get_json(
+        self,
+        url: str,
+        *,
+        params: dict[str, str] | None = None,
+        headers: dict[str, str] | None = None,
+        retry_attempts: int | None = None,
+    ):
         timeout = httpx.Timeout(self.timeout_seconds, connect=min(10.0, self.timeout_seconds))
         last_error: Exception | None = None
-        for attempt in range(max(1, self.retry_attempts)):
+        attempts = self.retry_attempts if retry_attempts is None else retry_attempts
+        request_headers = {
+            "User-Agent": "risk29-engine/0.1",
+            "Accept": "application/json,*/*",
+        }
+        if headers:
+            request_headers.update(headers)
+        for attempt in range(max(1, attempts)):
             try:
                 async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
                     response = await client.get(
                         url,
                         params=params,
-                        headers={
-                            "User-Agent": "risk29-engine/0.1",
-                            "Accept": "application/json,*/*",
-                        },
+                        headers=request_headers,
                     )
                     response.raise_for_status()
                     return response.json()
             except httpx.TransportError as exc:
                 last_error = exc
-                if attempt + 1 >= max(1, self.retry_attempts):
+                if attempt + 1 >= max(1, attempts):
                     raise
                 await asyncio.sleep(0.35 * (attempt + 1))
         assert last_error is not None
@@ -637,6 +672,16 @@ class PublicSourceClient:
         return points
 
     async def fred(self, series_id: str) -> list[SeriesPoint]:
+        if series_id == "DFII10":
+            try:
+                points = await self.treasury_real_yield()
+                if points:
+                    return points
+            except (httpx.HTTPError, ValueError, TypeError, OSError, KeyError) as exc:
+                logger.warning(
+                    "Treasury real yield primary failed error_type=%s; falling back to FRED DFII10",
+                    type(exc).__name__,
+                )
         try:
             return await self._fred_primary(series_id)
         except (httpx.HTTPError, ValueError, OSError) as exc:
@@ -658,6 +703,10 @@ class PublicSourceClient:
     def _fred_api_key() -> str:
         return os.getenv("FRED_API_KEY", "").strip()
 
+    @staticmethod
+    def _eulerpool_api_key() -> str:
+        return os.getenv("EULERPOOL_API_KEY", "").strip()
+
     async def _fred_primary(self, series_id: str) -> list[SeriesPoint]:
         # Risk29 only needs enough daily history for MA200 / 20-session momentum.
         # Asking FRED for the full lifetime of each series is needlessly heavy in
@@ -670,6 +719,8 @@ class PublicSourceClient:
             points = await self._fred_graph(series_id, start, today)
         if series_id == "NASDAQCOM":
             points = await self._extend_nasdaq_composite(points, today)
+        if series_id == "SP500":
+            points = await self._extend_sp500(points, today)
         if series_id in {"VIXCLS", "DCOILWTICO"}:
             points = await self._extend_official_history(series_id, points, today)
         return points
@@ -1003,6 +1054,86 @@ class PublicSourceClient:
         except (httpx.HTTPError, ValueError, TypeError):
             return points
         return self._extend_with_newer_closes(points, extra)
+
+    async def _extend_sp500(
+        self,
+        points: list[SeriesPoint],
+        today: date,
+    ) -> list[SeriesPoint]:
+        """Append Eulerpool S&P 500 closes that FRED has not reprinted yet.
+
+        The overlapping session must match. If the key is unset or Eulerpool
+        fails, the FRED series is left unchanged. One Eulerpool request is
+        reused for every SP500 consumer in the same run.
+        """
+        extra = await self._eulerpool_sp500(today)
+        if not extra:
+            return points
+        return self._extend_with_newer_closes(points, extra)
+
+    async def _eulerpool_sp500(self, today: date) -> list[SeriesPoint] | None:
+        if not self._eulerpool_api_key():
+            return None
+        async with self._eulerpool_lock:
+            if self._eulerpool_sp500_attempted:
+                return self._eulerpool_sp500_cache
+            self._eulerpool_sp500_attempted = True
+            try:
+                payload = await self._get_json(
+                    EULERPOOL_SP500_URL,
+                    headers={
+                        "Authorization": f"Bearer {self._eulerpool_api_key()}",
+                    },
+                    retry_attempts=1,
+                )
+                self._eulerpool_sp500_cache = self._parse_eulerpool_sp500(payload, today)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                response = getattr(exc, "response", None)
+                status = getattr(response, "status_code", None)
+                detail = f"HTTP {status}" if status else type(exc).__name__
+                logger.warning("Eulerpool SP500 failed error=%s", detail)
+                self._eulerpool_sp500_cache = None
+            return self._eulerpool_sp500_cache
+
+    @staticmethod
+    def _parse_eulerpool_sp500(body: object, today: date) -> list[SeriesPoint]:
+        if not isinstance(body, dict):
+            raise ValueError("Eulerpool SP500: unexpected response")
+        quotes = body.get("quotes")
+        if not isinstance(quotes, list):
+            raise ValueError("Eulerpool SP500: no quotes")
+        by_date: dict[date, float] = {}
+        for row in quotes:
+            if not isinstance(row, dict):
+                continue
+            try:
+                observed = datetime.fromtimestamp(
+                    int(row.get("timestamp")) / 1000.0,
+                    tz=timezone.utc,
+                ).date()
+                value = float(row.get("price"))
+            except (ValueError, TypeError, OSError, OverflowError):
+                continue
+            if observed <= today and value > 0:
+                by_date[observed] = value
+        latest = body.get("latest")
+        if isinstance(latest, dict):
+            try:
+                observed = datetime.fromtimestamp(
+                    int(latest.get("timestamp")) / 1000.0,
+                    tz=timezone.utc,
+                ).date()
+                value = float(latest.get("price"))
+            except (ValueError, TypeError, OSError, OverflowError):
+                observed = None
+                value = None
+            if observed is not None and value is not None and observed <= today and value > 0:
+                by_date[observed] = value
+        if not by_date:
+            raise ValueError("Eulerpool SP500: no usable closes")
+        return [SeriesPoint(observed, by_date[observed]) for observed in sorted(by_date)]
 
     @staticmethod
     def _parse_nasdaq_composite_history(body: object) -> list[SeriesPoint]:
@@ -1508,6 +1639,92 @@ class PublicSourceClient:
             except ValueError:
                 continue
             points.append(SeriesPoint(observed, spread))
+        points.sort(key=lambda point: point.date)
+        return points
+
+    async def treasury_real_yield(self) -> list[SeriesPoint]:
+        """10Y real yield from the official Treasury par real yield curve.
+
+        Year CSVs are preferred. Early January also reads the previous year so
+        the series does not go empty at the calendar boundary. Month XML is
+        the backup when a yearly CSV is missing.
+        """
+        now = datetime.now(timezone.utc)
+        points: dict[date, SeriesPoint] = {}
+        years = [now.year - 1, now.year]
+        for year in years:
+            await self._merge_treasury_real_yield_csv(
+                points,
+                TREASURY_REAL_YIELD_CSV_URL.format(year=year),
+            )
+        if not points:
+            for month_back in (0, 1):
+                year = now.year
+                month = now.month - month_back
+                if month <= 0:
+                    year -= 1
+                    month += 12
+                url = TREASURY_REAL_YIELD_XML_URL.format(yyyymm=f"{year:04d}{month:02d}")
+                try:
+                    text = await self._get_text(url)
+                except (httpx.HTTPError, OSError):
+                    continue
+                for point in self._parse_treasury_real_yield_xml(text):
+                    points[point.date] = point
+        if not points:
+            raise ValueError("Treasury real yield: no 10Y observations")
+        return [points[observed] for observed in sorted(points)]
+
+    async def _merge_treasury_real_yield_csv(
+        self,
+        points: dict[date, SeriesPoint],
+        url: str,
+    ) -> None:
+        try:
+            text = await self._get_text(url)
+        except (httpx.HTTPError, OSError):
+            return
+        for point in self._parse_treasury_real_yield_csv(text):
+            points[point.date] = point
+
+    @staticmethod
+    def _parse_treasury_real_yield_csv(text: str) -> list[SeriesPoint]:
+        points: list[SeriesPoint] = []
+        for row in csv.DictReader(io.StringIO(text)):
+            raw_date = str(row.get("Date") or "").strip()
+            observed = None
+            for fmt in ("%m/%d/%Y", "%Y-%m-%d"):
+                try:
+                    observed = datetime.strptime(raw_date, fmt).date()
+                    break
+                except ValueError:
+                    continue
+            raw_value = str(row.get("10 YR") or "").strip()
+            if observed is None or raw_value.upper() in {"", "N/A", "NA"}:
+                continue
+            try:
+                value = float(raw_value)
+            except ValueError:
+                continue
+            points.append(SeriesPoint(observed, value, "U.S. Treasury"))
+        points.sort(key=lambda point: point.date)
+        return points
+
+    @staticmethod
+    def _parse_treasury_real_yield_xml(xml: str) -> list[SeriesPoint]:
+        blocks = re.findall(r"<m:properties>[\s\S]*?</m:properties>", xml)
+        points: list[SeriesPoint] = []
+        for block in blocks:
+            date_match = re.search(r"<d:NEW_DATE[^>]*>([^<]+)</d:NEW_DATE>", block)
+            ten_match = re.search(r"<d:TC_10YEAR[^>]*>([^<]*)</d:TC_10YEAR>", block)
+            if not date_match or not ten_match:
+                continue
+            try:
+                observed = date.fromisoformat(date_match.group(1)[:10])
+                value = float(ten_match.group(1))
+            except ValueError:
+                continue
+            points.append(SeriesPoint(observed, value, "U.S. Treasury"))
         points.sort(key=lambda point: point.date)
         return points
 

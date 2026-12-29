@@ -30,3 +30,19 @@ def market_freshness(as_of, now, freshness):
     prior = _calendar().previous_session(pd.Timestamp(expected)).date()
     status = "stale" if as_of < prior or freshness == "stale" else "delayed"
     return status, f"Market close coverage: expected {expected}, observed {as_of}"
+
+
+def sessions_behind(as_of, now) -> int:
+    """Completed XNYS sessions strictly after as_of, through the last close.
+
+    Weekends and exchange holidays add zero sessions, so a Thursday print is
+    still one session behind after a Friday holiday and the following weekend.
+    """
+    completed = completed_session(now)
+    if as_of >= completed:
+        return 0
+    start = pd.Timestamp(as_of) + pd.Timedelta(days=1)
+    end = pd.Timestamp(completed)
+    if start > end:
+        return 0
+    return int(len(_calendar().sessions_in_range(start, end)))

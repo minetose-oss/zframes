@@ -1,5 +1,6 @@
 from datetime import date, datetime, timedelta, timezone
 
+from risk29_engine.market_calendar import sessions_behind
 from risk29_engine.scoring import (
     SeriesPoint,
     average_pairwise_correlation_series,
@@ -7,6 +8,7 @@ from risk29_engine.scoring import (
     equity_trend_score,
     sahm_labor_deterioration_features,
     freshness_from_date,
+    freshness_from_sessions,
     hold_until_scheduled_release,
     level_change_features,
     net_liquidity_series,
@@ -48,6 +50,34 @@ def test_freshness_becomes_stale_after_configured_window():
     stale, _ = freshness_from_date(date(2026, 9, 1), now, 72, 120)
     assert fresh == "fresh"
     assert stale == "stale"
+
+
+def test_christmas_2026_hour_freshness_marks_recent_closes_stale():
+    now = datetime(2026, 12, 29, 0, 38, tzinfo=timezone.utc)
+    vix, _ = freshness_from_date(date(2026, 12, 24), now, 72, 120)
+    baa, _ = freshness_from_date(date(2026, 12, 23), now, 96, 144)
+    assert vix == "stale"
+    assert baa == "stale"
+
+
+def test_christmas_2026_session_freshness_keeps_holiday_closes_usable():
+    now = datetime(2026, 12, 29, 0, 38, tzinfo=timezone.utc)
+    vix_lag = sessions_behind(date(2026, 12, 24), now)
+    baa_lag = sessions_behind(date(2026, 12, 23), now)
+    vix, _ = freshness_from_sessions(date(2026, 12, 24), now, 2, 4, vix_lag)
+    baa, _ = freshness_from_sessions(date(2026, 12, 23), now, 3, 5, baa_lag)
+    assert vix_lag == 1
+    assert baa_lag == 2
+    assert vix == "fresh"
+    assert baa == "fresh"
+
+
+def test_session_freshness_still_flags_a_series_several_sessions_old():
+    now = datetime(2026, 12, 29, 0, 38, tzinfo=timezone.utc)
+    lag = sessions_behind(date(2026, 12, 16), now)
+    status, _ = freshness_from_sessions(date(2026, 12, 16), now, 2, 4, lag)
+    assert lag >= 6
+    assert status == "stale"
 
 
 

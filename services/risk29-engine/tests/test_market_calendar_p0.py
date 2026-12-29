@@ -1,6 +1,6 @@
 from datetime import date, datetime, timezone
 
-from risk29_engine.market_calendar import market_freshness
+from risk29_engine.market_calendar import market_freshness, sessions_behind
 
 
 def test_latest_close():
@@ -30,3 +30,10 @@ def test_unclosed_or_non_session_is_not_fresh():
         market_freshness(date(2026, 12, 17), now, "fresh")
     with pytest.raises(ValueError, match="Invalid"):
         market_freshness(date(2026, 12, 13), now, "fresh")
+
+
+def test_sessions_behind_skips_christmas_closure_and_weekend():
+    now = datetime(2026, 12, 29, 0, 38, tzinfo=timezone.utc)
+    assert sessions_behind(date(2026, 12, 24), now) == 1
+    assert sessions_behind(date(2026, 12, 23), now) == 2
+    assert sessions_behind(date(2026, 12, 28), now) == 0

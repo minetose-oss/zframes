@@ -232,13 +232,16 @@ def _observations():
 @pytest.mark.asyncio
 async def test_fred_uses_official_api_when_key_is_set(monkeypatch):
     monkeypatch.setenv("FRED_API_KEY", "test-key-not-real")
+    monkeypatch.delenv("EULERPOOL_API_KEY", raising=False)
     client = PublicSourceClient()
     seen = {}
 
     async def fake_json(url, *, params=None):
-        seen["url"] = url
-        seen["params"] = dict(params or {})
-        return _observations()
+        if "api.stlouisfed.org" in str(url):
+            seen["url"] = url
+            seen["params"] = dict(params or {})
+            return _observations()
+        raise httpx.ConnectError("official close append unavailable")
 
     monkeypatch.setattr(client, "_get_json", fake_json)
     monkeypatch.setattr(
@@ -259,6 +262,7 @@ async def test_fred_uses_official_api_when_key_is_set(monkeypatch):
 @pytest.mark.asyncio
 async def test_fred_graph_remains_keyless_without_secret(monkeypatch):
     monkeypatch.delenv("FRED_API_KEY", raising=False)
+    monkeypatch.delenv("EULERPOOL_API_KEY", raising=False)
     client = PublicSourceClient()
     seen = {}
 
@@ -268,11 +272,12 @@ async def test_fred_graph_remains_keyless_without_secret(monkeypatch):
         return "observation_date,SP500\n2026-11-27,7100.5\n2026-11-26,.\n"
 
     monkeypatch.setattr(client, "_get_text", fake_text)
-    monkeypatch.setattr(
-        client,
-        "_get_json",
-        AsyncMock(side_effect=AssertionError("FRED API should not be called")),
-    )
+    async def fake_json(url, *, params=None):
+        if "api.stlouisfed.org" in str(url):
+            raise AssertionError("FRED API should not be called")
+        raise httpx.ConnectError("official close append unavailable")
+
+    monkeypatch.setattr(client, "_get_json", fake_json)
 
     points = await client.fred("SP500")
 
@@ -285,6 +290,7 @@ async def test_fred_graph_remains_keyless_without_secret(monkeypatch):
 async def test_fred_api_error_omits_secret(monkeypatch):
     secret = "super-secret-value"
     monkeypatch.setenv("FRED_API_KEY", secret)
+    monkeypatch.delenv("EULERPOOL_API_KEY", raising=False)
     client = PublicSourceClient()
     request = httpx.Request(
         "GET",
@@ -457,3 +463,208 @@ async def test_cftc_official_api_uses_exact_contract_and_full_lookback(monkeypat
     load.return_value = rows[:155]
     with pytest.raises(ValueError, match="insufficient history"):
         await client.cftc_equity_positioning()
+
+
+def test_treasury_real_yield_csv_reads_10y_column():
+    text = (
+        'Date,"5 YR","7 YR","10 YR","20 YR","30 YR"\n'
+        "12/28/2026,2.70,2.77,2.87,3.12,3.27\n"
+        "12/24/2026,2.70,2.77,2.87,3.13,3.27\n"
+        "12/23/2026,N/A,2.77,N/A,3.11,3.26\n"
+    )
+    points = PublicSourceClient._parse_treasury_real_yield_csv(text)
+    assert [point.date.isoformat() for point in points] == ["2026-12-24", "2026-12-28"]
+    assert points[-1].value == pytest.approx(2.87)
+    assert points[-1].source == "U.S. Treasury"
+
+
+def test_treasury_real_yield_xml_reads_tc_10year():
+    xml = (
+        "<m:properties>"
+        "<d:NEW_DATE>2026-12-28T00:00:00</d:NEW_DATE>"
+        "<d:TC_10YEAR>2.87</d:TC_10YEAR>"
+        "</m:properties>"
+    )
+    points = PublicSourceClient._parse_treasury_real_yield_xml(xml)
+    assert points[-1].date == date(2026, 12, 28)
+    assert points[-1].value == pytest.approx(2.87)
+
+
+@pytest.mark.asyncio
+async def test_treasury_real_yield_fetches_previous_year_csv(monkeypatch):
+    client = PublicSourceClient()
+    seen: list[str] = []
+
+    async def fake_text(url, *, params=None):
+        seen.append(url)
+        if "daily-treasury-rates.csv/2025/" in url:
+            return 'Date,"10 YR"\n12/31/2025,1.93\n'
+        if "daily-treasury-rates.csv/2026/" in url:
+            return 'Date,"10 YR"\n01/02/2026,1.94\n'
+        raise _http_status(url, 404)
+
+    monkeypatch.setattr(client, "_get_text", fake_text)
+    monkeypatch.setattr(
+        "risk29_engine.sources.datetime",
+        type("FrozenDateTime", (), {
+            "now": staticmethod(lambda tz=None: datetime(2026, 1, 5, tzinfo=timezone.utc)),
+            "strptime": datetime.strptime,
+        }),
+    )
+
+    points = await client.treasury_real_yield()
+    assert any("daily-treasury-rates.csv/2025/" in url for url in seen)
+    assert any("daily-treasury-rates.csv/2026/" in url for url in seen)
+    assert points[-1].date == date(2026, 1, 2)
+
+
+@pytest.mark.asyncio
+async def test_dfii10_falls_back_to_fred_when_treasury_real_yield_fails(monkeypatch):
+    monkeypatch.delenv("FRED_API_KEY", raising=False)
+    client = PublicSourceClient()
+
+    async def fake_text(url, *, params=None):
+        if "fredgraph.csv" in url or "id=DFII10" in str(params):
+            return "observation_date,DFII10\n2026-12-24,2.86\n"
+        raise _http_status(url, 503)
+
+    monkeypatch.setattr(client, "_get_text", fake_text)
+    points = await client.fred("DFII10")
+    assert points[-1].date == date(2026, 12, 24)
+    assert points[-1].value == pytest.approx(2.86)
+
+
+def _eulerpool_body():
+    return {
+        "symbol": "^GSPC",
+        "name": "S&P 500",
+        "currency": "USD",
+        "variant": "price",
+        "latest": {"timestamp": 1798416000000, "price": 7418.97},
+        "quotes": [
+            {"timestamp": 1798070400000, "price": 7430.93},
+            {"timestamp": 1798416000000, "price": 7418.97},
+        ],
+    }
+
+
+def test_eulerpool_sp500_parser_reads_utc_session_dates():
+    points = PublicSourceClient._parse_eulerpool_sp500(_eulerpool_body(), date(2026, 12, 29))
+    assert [point.date.isoformat() for point in points] == ["2026-12-24", "2026-12-28"]
+    assert points[-1].value == pytest.approx(7418.97)
+
+
+@pytest.mark.asyncio
+async def test_sp500_appends_eulerpool_closes_when_overlap_matches(monkeypatch):
+    monkeypatch.setenv("EULERPOOL_API_KEY", "eulerpool-test-key")
+    client = PublicSourceClient()
+    base = [SeriesPoint(date(2026, 12, 24), 7430.93)]
+    seen = {}
+
+    async def fake_json(url, *, params=None, headers=None, retry_attempts=None):
+        seen["url"] = url
+        seen["headers"] = dict(headers or {})
+        seen["retry_attempts"] = retry_attempts
+        seen["params"] = params
+        return _eulerpool_body()
+
+    monkeypatch.setattr(client, "_get_json", fake_json)
+    points = await client._extend_sp500(base, date(2026, 12, 29))
+    assert seen["url"] == "https://api.eulerpool.com/api/1/index/quotes/sp500"
+    assert seen["headers"]["Authorization"] == "Bearer eulerpool-test-key"
+    assert seen["params"] is None
+    assert seen["retry_attempts"] == 1
+    assert points[-1].date == date(2026, 12, 28)
+    assert points[-1].value == pytest.approx(7418.97)
+
+
+@pytest.mark.asyncio
+async def test_sp500_skips_eulerpool_when_key_is_unset(monkeypatch):
+    monkeypatch.delenv("EULERPOOL_API_KEY", raising=False)
+    client = PublicSourceClient()
+    base = [SeriesPoint(date(2026, 12, 24), 7430.93)]
+
+    async def fake_json(url, *, params=None, headers=None, retry_attempts=None):
+        raise AssertionError("Eulerpool should not be called without a key")
+
+    monkeypatch.setattr(client, "_get_json", fake_json)
+    points = await client._extend_sp500(base, date(2026, 12, 29))
+    assert points == base
+
+
+@pytest.mark.asyncio
+async def test_sp500_eulerpool_outage_leaves_fred_series_unchanged(monkeypatch):
+    monkeypatch.setenv("EULERPOOL_API_KEY", "eulerpool-test-key")
+    client = PublicSourceClient()
+    base = [SeriesPoint(date(2026, 12, 24), 7430.93)]
+
+    async def fake_json(url, *, params=None, headers=None, retry_attempts=None):
+        raise httpx.ConnectError("offline")
+
+    monkeypatch.setattr(client, "_get_json", fake_json)
+    points = await client._extend_sp500(base, date(2026, 12, 29))
+    assert points == base
+
+
+@pytest.mark.asyncio
+async def test_sp500_overlap_mismatch_does_not_splice_eulerpool(monkeypatch):
+    monkeypatch.setenv("EULERPOOL_API_KEY", "eulerpool-test-key")
+    client = PublicSourceClient()
+    base = [SeriesPoint(date(2026, 12, 24), 100.0)]
+
+    async def fake_json(url, *, params=None, headers=None, retry_attempts=None):
+        return _eulerpool_body()
+
+    monkeypatch.setattr(client, "_get_json", fake_json)
+    points = await client._extend_sp500(base, date(2026, 12, 29))
+    assert points == base
+
+
+@pytest.mark.asyncio
+async def test_eulerpool_is_requested_once_per_run(monkeypatch):
+    monkeypatch.setenv("EULERPOOL_API_KEY", "eulerpool-test-key")
+    client = PublicSourceClient()
+    calls = {"count": 0}
+
+    async def fake_json(url, *, params=None, headers=None, retry_attempts=None):
+        calls["count"] += 1
+        return _eulerpool_body()
+
+    monkeypatch.setattr(client, "_get_json", fake_json)
+    first = await client._extend_sp500(
+        [SeriesPoint(date(2026, 12, 24), 7430.93)],
+        date(2026, 12, 29),
+    )
+    second = await client._extend_sp500(
+        [SeriesPoint(date(2026, 12, 24), 7430.93)],
+        date(2026, 12, 29),
+    )
+    assert calls["count"] == 1
+    assert first[-1].date == date(2026, 12, 28)
+    assert second[-1].date == date(2026, 12, 28)
+
+
+@pytest.mark.asyncio
+async def test_eulerpool_error_omits_secret(monkeypatch, caplog):
+    secret = "eulerpool-super-secret"
+    monkeypatch.setenv("EULERPOOL_API_KEY", secret)
+    client = PublicSourceClient()
+    request = httpx.Request(
+        "GET",
+        "https://api.eulerpool.com/api/1/index/quotes/sp500",
+        headers={"Authorization": f"Bearer {secret}"},
+    )
+    response = httpx.Response(401, request=request, text="unauthorized")
+
+    async def fake_json(url, *, params=None, headers=None, retry_attempts=None):
+        raise httpx.HTTPStatusError("boom", request=request, response=response)
+
+    monkeypatch.setattr(client, "_get_json", fake_json)
+    with caplog.at_level("WARNING"):
+        points = await client._extend_sp500(
+            [SeriesPoint(date(2026, 12, 24), 7430.93)],
+            date(2026, 12, 29),
+        )
+    assert points[-1].value == pytest.approx(7430.93)
+    assert secret not in caplog.text
+    assert "HTTP 401" in caplog.text

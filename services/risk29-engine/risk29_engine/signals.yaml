@@ -47,8 +47,9 @@ signals:
       - [30, 80]
       - [45, 100]
     freshness:
-      fresh_hours: 72
-      delayed_hours: 120
+      calendar: xnys
+      fresh_sessions: 2
+      delayed_sessions: 4
 
   - id: sp500_trend
     label: S&P 500 Trend
@@ -59,8 +60,9 @@ signals:
     fetch: fred
     transform: equity_trend
     freshness:
-      fresh_hours: 72
-      delayed_hours: 120
+      calendar: xnys
+      fresh_sessions: 2
+      delayed_sessions: 4
 
   - id: nasdaq_trend
     label: Nasdaq Trend
@@ -71,8 +73,9 @@ signals:
     fetch: fred
     transform: equity_trend
     freshness:
-      fresh_hours: 72
-      delayed_hours: 120
+      calendar: xnys
+      fresh_sessions: 2
+      delayed_sessions: 4
 
   - id: curve_2s10s
     label: 2Y-10Y Curve
@@ -89,8 +92,9 @@ signals:
       - [0.5, 25]
       - [1.5, 10]
     freshness:
-      fresh_hours: 96
-      delayed_hours: 144
+      calendar: xnys
+      fresh_sessions: 3
+      delayed_sessions: 5
 
   - id: hy_oas
     label: US HY OAS
@@ -107,8 +111,9 @@ signals:
       - [6.0, 80]
       - [9.0, 100]
     freshness:
-      fresh_hours: 72
-      delayed_hours: 120
+      calendar: xnys
+      fresh_sessions: 2
+      delayed_sessions: 4
 
   - id: ig_oas
     label: US IG OAS
@@ -125,13 +130,14 @@ signals:
       - [1.5, 80]
       - [2.5, 100]
     freshness:
-      fresh_hours: 72
-      delayed_hours: 120
+      calendar: xnys
+      fresh_sessions: 2
+      delayed_sessions: 4
 
   - id: real_yield_10y
     label: 10Y TIPS Real Yield
     category: macro
-    source: FRED
+    source: U.S. Treasury/FRED
     source_series: DFII10
     unit: percent
     fetch: fred
@@ -143,8 +149,9 @@ signals:
       - [2.5, 80]
       - [4.0, 100]
     freshness:
-      fresh_hours: 72
-      delayed_hours: 120
+      calendar: xnys
+      fresh_sessions: 2
+      delayed_sessions: 4
 
   - id: broad_dollar
     label: Broad Dollar Index
@@ -163,8 +170,9 @@ signals:
     freshness:
       # H.10 can publish daily observations with a multi-day reporting lag.
       # Keep source-lag awareness separate from missing/error handling.
-      fresh_hours: 240
-      delayed_hours: 336
+      calendar: xnys
+      fresh_sessions: 8
+      delayed_sessions: 12
 
   - id: ofr_fsi
     label: OFR Financial Stress
@@ -181,8 +189,9 @@ signals:
       - [1.0, 75]
       - [3.0, 100]
     freshness:
-      fresh_hours: 96
-      delayed_hours: 144
+      calendar: xnys
+      fresh_sessions: 3
+      delayed_sessions: 5
 
   - id: gold_trend
     label: Gold Trend
@@ -200,8 +209,9 @@ signals:
       - [15.0, 85]
       - [25.0, 100]
     freshness:
-      fresh_hours: 96
-      delayed_hours: 144
+      calendar: xnys
+      fresh_sessions: 3
+      delayed_sessions: 5
 
   - id: core_inflation_momentum
     label: Core Inflation Momentum
@@ -281,8 +291,9 @@ signals:
       - [1.0, 85]
       - [2.0, 100]
     freshness:
-      fresh_hours: 96
-      delayed_hours: 144
+      calendar: xnys
+      fresh_sessions: 3
+      delayed_sessions: 5
 
   - id: ccc_bb_stress_spread
     label: CCC-BB Stress Spread
@@ -312,8 +323,9 @@ signals:
       - [2.0, 75]
       - [4.0, 100]
     freshness:
-      fresh_hours: 72
-      delayed_hours: 120
+      calendar: xnys
+      fresh_sessions: 2
+      delayed_sessions: 4
 
   - id: chicago_fed_nfci
     label: Chicago Fed NFCI
@@ -374,8 +386,9 @@ signals:
       - [2.0, 75]
       - [3.0, 100]
     freshness:
-      fresh_hours: 72
-      delayed_hours: 120
+      calendar: xnys
+      fresh_sessions: 2
+      delayed_sessions: 4
 
   - id: us_net_liquidity
     label: US Net Liquidity
@@ -563,8 +576,9 @@ signals:
       - [90.0, 85]
       - [99.0, 100]
     freshness:
-      fresh_hours: 72
-      delayed_hours: 120
+      calendar: xnys
+      fresh_sessions: 2
+      delayed_sessions: 4
 
   - id: cross_asset_correlation_spike
     label: Cross-Asset Correlation Spike
@@ -591,8 +605,9 @@ signals:
       - [3.0, 100]
     freshness:
       # The common date inherits H.10 broad-dollar publication lag.
-      fresh_hours: 240
-      delayed_hours: 336
+      calendar: xnys
+      fresh_sessions: 8
+      delayed_sessions: 12
 
   - id: market_breadth
     label: Market Breadth
@@ -613,9 +628,10 @@ signals:
       - [95.0, 5]
     freshness:
       # The advance/decline archive can lag several sessions. Keep that lag
-      # visible as delayed, and fail to stale if it exceeds eleven days.
-      fresh_hours: 120
-      delayed_hours: 264
+      # visible as delayed, and fail to stale after ten XNYS sessions.
+      calendar: xnys
+      fresh_sessions: 4
+      delayed_sessions: 10
 
   - id: sp500_forward_pe_percentile
     label: S&P 500 Forward P/E Percentile
@@ -634,8 +650,9 @@ signals:
       - [90.0, 85]
       - [100.0, 100]
     freshness:
-      fresh_hours: 72
-      delayed_hours: 168
+      calendar: xnys
+      fresh_sessions: 2
+      delayed_sessions: 6
 
   - id: cftc_equity_positioning
     label: CFTC Equity Positioning
@@ -679,8 +696,9 @@ signals:
       - [1.5, 85]
       - [2.0, 100]
     freshness:
-      fresh_hours: 72
-      delayed_hours: 168
+      calendar: xnys
+      fresh_sessions: 2
+      delayed_sessions: 6
 
   - id: aaii_bull_bear_spread
     label: AAII Bull-Bear Spread

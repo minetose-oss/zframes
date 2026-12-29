@@ -56,6 +56,10 @@ jobs:
         with:
           python-version: "3.11"
       - name: Probe production and fallback
+        env:
+          # Same optional Eulerpool key the publisher uses for S&P 500 closes.
+          # Add it as a repository Actions secret named EULERPOOL_API_KEY.
+          EULERPOOL_API_KEY: ${{ secrets.EULERPOOL_API_KEY }}
         run: python scripts/risk29_health_probe.py --output risk29-data-health.json
       - uses: actions/upload-artifact@v4
         if: always()
