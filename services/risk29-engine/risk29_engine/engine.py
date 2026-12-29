@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 import yaml
 
+from .daily_recovery import REAL_SOURCE, SOFR_URL
 from .market_calendar import market_freshness
 from .models import (
     Risk29Category,
@@ -414,7 +415,11 @@ class Risk29Engine:
                 category=cfg["category"],
                 source=latest.source or str(cfg["source"]),
                 sourceSeries=str(cfg.get("source_series")) if cfg.get("source_series") else None,
-                sourceUrl={"CBOE Official": "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv", "EIA Official": "https://www.eia.gov/dnav/pet/hist_xls/RWTCd.xls"}.get(latest.source, SOURCE_URLS.get(fetch_kind)),
+                sourceUrl={
+                    REAL_SOURCE: ("https://home.treasury.gov/resource-center/data-chart-center/"
+                                  "interest-rates/TextView?type=daily_treasury_real_yield_curve"),
+                    "NY Fed SOFR / FRED IORB": SOFR_URL,
+                    "CBOE Official": "https://cdn.cboe.com/api/global/us_indices/daily_prices/VIX_History.csv", "EIA Official": "https://www.eia.gov/dnav/pet/hist_xls/RWTCd.xls"}.get(latest.source, SOURCE_URLS.get(fetch_kind)),
                 value=round(signal_value, 6),
                 unit=str(cfg["unit"]),
                 riskScore=round(score, 2),
@@ -481,7 +486,12 @@ class Risk29Engine:
                 self.sources.fred(left_id),
                 self.sources.fred(right_id),
             )
-            return spread_series(left, right)
+            spread = spread_series(left, right)
+            if left_id == "SOFR" and right_id == "IORB":
+                direct = {p.date for p in left if p.source == "NY Fed SOFR"}
+                return [SeriesPoint(p.date, p.value, "NY Fed SOFR / FRED IORB")
+                        if p.date in direct else p for p in spread]
+            return spread
         if fetch_kind == "fred_net_liquidity":
             assets_id = str(cfg["source_series_assets"])
             tga_id = str(cfg["source_series_tga"])
