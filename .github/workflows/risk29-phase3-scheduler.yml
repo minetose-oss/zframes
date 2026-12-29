@@ -25,7 +25,7 @@ on:
       - services/risk29-engine/risk29_engine/**
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   test:
@@ -48,7 +48,9 @@ jobs:
         run: python -m pytest -q services/risk29-engine/tests
 
   publish-live:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    # Keep legacy data and LINE delivery off, including manual and push triggers.
+    # Only a reviewed replacement consuming an approved projection may resume.
+    if: ${{ false }}
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 10
