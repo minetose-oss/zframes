@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 import yaml
 
-from .market_calendar import market_freshness
+from .market_calendar import market_freshness, sessions_behind
 from .models import (
     Risk29Category,
     Risk29Change,
@@ -28,6 +28,7 @@ from .scoring import (
     direction_from_scores,
     equity_trend_score,
     freshness_from_date,
+    freshness_from_sessions,
     hold_until_scheduled_release,
     level_change_features,
     mean_score,
@@ -87,6 +88,10 @@ SOURCE_URLS = {
     "treasury_curve": (
         "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
         "TextView?type=daily_treasury_yield_curve"
+    ),
+    "treasury_real_yield": (
+        "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
+        "TextView?type=daily_treasury_real_yield_curve"
     ),
 }
 
@@ -288,15 +293,21 @@ class Risk29Engine:
             score, previous_score = self._score_points(cfg, points)
             latest = points[-1]
             freshness_cfg = cfg.get("freshness") or {}
-            freshness, age_seconds = freshness_from_date(
+            freshness, age_seconds, freshness_limit = self._signal_freshness(
                 latest.date,
                 now,
-                float(freshness_cfg.get("fresh_hours", 72)),
-                float(freshness_cfg.get("delayed_hours", 120)),
+                freshness_cfg,
             )
             freshness_reason = None
+            if freshness == "stale":
+                freshness_reason = (
+                    f"stale asOf={latest.date.isoformat()} "
+                    f"ageHours={age_seconds / 3600.0:.1f} limit={freshness_limit}"
+                )
             if signal_id in {"sp500_trend", "nasdaq_trend", "vix", "realized_volatility_regime"}:
-                freshness, freshness_reason = market_freshness(latest.date, now, freshness)
+                freshness, market_reason = market_freshness(latest.date, now, freshness)
+                if market_reason:
+                    freshness_reason = market_reason
             if signal_id == "oil_shock":
                 freshness, release_reason = self._oil_release_freshness(freshness, now)
                 if release_reason:
@@ -448,6 +459,34 @@ class Risk29Engine:
                 reason=f"{type(exc).__name__}: {exc}"[:500],
                 thresholdVersion=self.threshold_version,
             )
+
+    @staticmethod
+    def _signal_freshness(
+        as_of: date,
+        now: datetime,
+        freshness_cfg: dict[str, Any],
+    ) -> tuple[str, float | None, str]:
+        calendar = str(freshness_cfg.get("calendar") or "").strip().lower()
+        if calendar == "xnys" or "fresh_sessions" in freshness_cfg:
+            fresh_sessions = int(freshness_cfg.get("fresh_sessions", 2))
+            delayed_sessions = int(freshness_cfg.get("delayed_sessions", 4))
+            lag = sessions_behind(as_of, now)
+            freshness, age_seconds = freshness_from_sessions(
+                as_of,
+                now,
+                fresh_sessions,
+                delayed_sessions,
+                lag,
+            )
+            return freshness, age_seconds, f"{delayed_sessions} sessions"
+        delayed_hours = float(freshness_cfg.get("delayed_hours", 120))
+        freshness, age_seconds = freshness_from_date(
+            as_of,
+            now,
+            float(freshness_cfg.get("fresh_hours", 72)),
+            delayed_hours,
+        )
+        return freshness, age_seconds, f"{delayed_hours:g}h"
 
     def _oil_release_freshness(
         self,

@@ -6,8 +6,15 @@ from datetime import datetime, timezone
 import httpx
 import pytest
 
-from risk29_engine.models import Risk29History, Risk29HistoryPoint
-from risk29_engine.publish import _coalesce_history, publish
+from risk29_engine.models import (
+    Risk29Category,
+    Risk29Health,
+    Risk29History,
+    Risk29HistoryPoint,
+    Risk29Signal,
+    Risk29Snapshot,
+)
+from risk29_engine.publish import _coalesce_history, _unusable_signal_report, publish
 from risk29_engine.published import PublishedSnapshotClient
 
 
@@ -134,3 +141,104 @@ async def test_publish_refuses_to_replace_durable_history_after_seed_error(
             existing_base_url="https://example.test/risk29",
             minimum_available=7,
         )
+
+
+def _low_coverage_snapshot() -> Risk29Snapshot:
+    categories = [
+        Risk29Category(id=category_id, label=category_id, weight=1, score=None, state="unavailable", availableSignals=0, totalSignals=1)
+        for category_id in (
+            "macro",
+            "credit",
+            "valuation",
+            "sentiment",
+            "qualitative",
+            "liquidity",
+            "global",
+            "technical",
+        )
+    ]
+    signals = [
+        Risk29Signal(
+            id="vix",
+            label="VIX",
+            category="sentiment",
+            source="FRED",
+            value=18.0,
+            unit="index",
+            riskScore=40.0,
+            state="watch",
+            asOf="2026-12-24",
+            fetchedAt="2026-12-29T00:38:00+00:00",
+            ageSeconds=434280,
+            freshness="stale",
+            reason="stale asOf=2026-12-24 ageHours=120.6 limit=4 sessions",
+            thresholdVersion="test-v1",
+        ),
+        Risk29Signal(
+            id="hy_oas",
+            label="US HY OAS",
+            category="credit",
+            source="FRED",
+            value=None,
+            unit="percent",
+            riskScore=None,
+            state="unavailable",
+            asOf=None,
+            fetchedAt="2026-12-29T00:38:00+00:00",
+            ageSeconds=None,
+            freshness="error",
+            reason="TimeoutError: FRED timeout",
+            thresholdVersion="test-v1",
+        ),
+    ]
+    return Risk29Snapshot(
+        modelVersion="test-model",
+        thresholdVersion="test-v1",
+        generatedAt="2026-12-29T00:38:00+00:00",
+        score=None,
+        state="unavailable",
+        regime="unavailable",
+        categories=categories,
+        signals=signals,
+        changes=[],
+        health=Risk29Health(available=1, stale=1, errored=1, total=2),
+    )
+
+
+def test_unusable_signal_report_lists_stale_and_error_details():
+    report = _unusable_signal_report(_low_coverage_snapshot())
+    assert "vix: stale asOf=2026-12-24" in report
+    assert "limit=4 sessions" in report
+    assert "hy_oas: error" in report
+    assert "TimeoutError" in report
+
+
+@pytest.mark.asyncio
+async def test_publish_refusal_includes_unusable_signal_details(tmp_path, monkeypatch, capsys):
+    snapshot = _low_coverage_snapshot()
+
+    class FakeEngine:
+        def __init__(self, *args, **kwargs):
+            self.store = type("Store", (), {
+                "load_history": staticmethod(lambda: Risk29History(generatedAt=snapshot.generatedAt, points=[])),
+                "load_latest": staticmethod(lambda: None),
+            })()
+
+        async def latest(self, force=False):
+            return snapshot
+
+    monkeypatch.setattr("risk29_engine.publish.Risk29Engine", FakeEngine)
+
+    with pytest.raises(RuntimeError, match="vix: stale asOf=2026-12-24") as exc_info:
+        await publish(
+            tmp_path / "out",
+            existing_base_url=None,
+            minimum_available=7,
+        )
+
+    message = str(exc_info.value)
+    assert "usable=0/2" in message
+    assert "hy_oas: error" in message
+    captured = capsys.readouterr()
+    assert "Unusable Risk29 signals before publish refusal" in captured.out
+    assert "limit=4 sessions" in captured.out

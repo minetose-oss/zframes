@@ -32,6 +32,12 @@ FRED_API_URL = "https://api.stlouisfed.org/fred/series/observations"
 # Official Nasdaq Composite daily closes. FRED's NASDAQCOM reprint of this
 # same index can stop several sessions behind Nasdaq's own history.
 NASDAQ_COMPOSITE_HISTORY_URL = "https://api.nasdaq.com/api/quote/COMP/historical"
+# Official S&P 500 history. FRED SP500 can lag the cash close; Nasdaq is the
+# primary append source and Yahoo ^GSPC is the fallback when Nasdaq fails.
+NASDAQ_SPX_HISTORY_URL = "https://api.nasdaq.com/api/quote/SPX/historical"
+YAHOO_GSPC_CHART_URL = (
+    "https://query1.finance.yahoo.com/v8/finance/chart/%5EGSPC"
+)
 OFR_URL = "https://www.financialresearch.gov/financial-stress-index/data/fsi.csv"
 LBMA_GOLD_URL = "https://prices.lbma.org.uk/json/gold_pm.json"
 SHILLER_PAGE_URL = "https://shillerdata.com/"
@@ -83,11 +89,25 @@ TREASURY_RATES_ROOT = (
 TREASURY_CURRENT_URL = (
     "https://home.treasury.gov/api/rates/daily_treasury_yield_curve/current.json"
 )
+TREASURY_REAL_YIELD_CSV_URL = (
+    "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
+    "daily-treasury-rates.csv/{year}/all?type=daily_treasury_real_yield_curve"
+    "&field_tdr_date_value={year}&page&_format=csv"
+)
+TREASURY_REAL_YIELD_XML_URL = (
+    "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
+    "pages/xml?data=daily_treasury_real_yield_curve&field_tdr_date_value_month={yyyymm}"
+)
+TREASURY_REAL_YIELD_PAGE_URL = (
+    "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
+    "TextView?type=daily_treasury_real_yield_curve"
+)
 
 
 class SourceClient(Protocol):
     async def fred(self, series_id: str) -> list[SeriesPoint]: ...
     async def treasury_curve(self) -> list[SeriesPoint]: ...
+    async def treasury_real_yield(self) -> list[SeriesPoint]: ...
     async def ofr(self) -> list[SeriesPoint]: ...
     async def lbma_gold(self) -> list[SeriesPoint]: ...
     async def shiller(self, metric: str) -> list[SeriesPoint]: ...
@@ -637,6 +657,16 @@ class PublicSourceClient:
         return points
 
     async def fred(self, series_id: str) -> list[SeriesPoint]:
+        if series_id == "DFII10":
+            try:
+                points = await self.treasury_real_yield()
+                if points:
+                    return points
+            except (httpx.HTTPError, ValueError, TypeError, OSError, KeyError) as exc:
+                logger.warning(
+                    "Treasury real yield primary failed error_type=%s; falling back to FRED DFII10",
+                    type(exc).__name__,
+                )
         try:
             return await self._fred_primary(series_id)
         except (httpx.HTTPError, ValueError, OSError) as exc:
@@ -670,6 +700,8 @@ class PublicSourceClient:
             points = await self._fred_graph(series_id, start, today)
         if series_id == "NASDAQCOM":
             points = await self._extend_nasdaq_composite(points, today)
+        if series_id == "SP500":
+            points = await self._extend_sp500(points, today)
         if series_id in {"VIXCLS", "DCOILWTICO"}:
             points = await self._extend_official_history(series_id, points, today)
         return points
@@ -1004,6 +1036,42 @@ class PublicSourceClient:
             return points
         return self._extend_with_newer_closes(points, extra)
 
+    async def _extend_sp500(
+        self,
+        points: list[SeriesPoint],
+        today: date,
+    ) -> list[SeriesPoint]:
+        """Append official S&P 500 closes that FRED has not reprinted yet.
+
+        Nasdaq is tried first. Yahoo ^GSPC is used only when Nasdaq fails.
+        Overlapping sessions must match, and any outage leaves FRED unchanged.
+        """
+        start = max(points[-1].date - timedelta(days=14), today - timedelta(days=800))
+        extra: list[SeriesPoint] | None = None
+        try:
+            body = await self._get_json(
+                NASDAQ_SPX_HISTORY_URL,
+                params={
+                    "assetclass": "index",
+                    "fromdate": start.isoformat(),
+                    "todate": today.isoformat(),
+                    "limit": "500",
+                },
+            )
+            extra = self._parse_nasdaq_composite_history(body)
+        except (httpx.HTTPError, ValueError, TypeError, OSError, KeyError):
+            extra = None
+        if extra is None:
+            try:
+                body = await self._get_json(
+                    YAHOO_GSPC_CHART_URL,
+                    params={"range": "1mo", "interval": "1d"},
+                )
+                extra = self._parse_yahoo_gspc_chart(body, today)
+            except (httpx.HTTPError, ValueError, TypeError, OSError, KeyError):
+                return points
+        return self._extend_with_newer_closes(points, extra)
+
     @staticmethod
     def _parse_nasdaq_composite_history(body: object) -> list[SeriesPoint]:
         if not isinstance(body, dict):
@@ -1027,6 +1095,45 @@ class PublicSourceClient:
             by_date[observed] = value
         if not by_date:
             raise ValueError("Nasdaq composite: no usable closes")
+        return [SeriesPoint(observed, by_date[observed]) for observed in sorted(by_date)]
+
+    @staticmethod
+    def _parse_yahoo_gspc_chart(body: object, today: date) -> list[SeriesPoint]:
+        if not isinstance(body, dict):
+            raise ValueError("Yahoo GSPC: unexpected response")
+        chart = body.get("chart")
+        results = chart.get("result") if isinstance(chart, dict) else None
+        if not isinstance(results, list) or not results:
+            raise ValueError("Yahoo GSPC: no chart result")
+        first = results[0]
+        if not isinstance(first, dict):
+            raise ValueError("Yahoo GSPC: unexpected chart result")
+        timestamps = first.get("timestamp")
+        indicators = first.get("indicators")
+        quote = None
+        if isinstance(indicators, dict):
+            quotes = indicators.get("quote")
+            if isinstance(quotes, list) and quotes:
+                quote = quotes[0]
+        closes = quote.get("close") if isinstance(quote, dict) else None
+        if not isinstance(timestamps, list) or not isinstance(closes, list):
+            raise ValueError("Yahoo GSPC: missing timestamps or closes")
+        by_date: dict[date, float] = {}
+        for raw_ts, raw_close in zip(timestamps, closes):
+            if raw_close is None:
+                continue
+            try:
+                observed = datetime.fromtimestamp(
+                    int(raw_ts),
+                    tz=timezone.utc,
+                ).astimezone(ZoneInfo("America/New_York")).date()
+                value = float(raw_close)
+            except (ValueError, TypeError, OSError, OverflowError):
+                continue
+            if observed <= today and value > 0:
+                by_date[observed] = value
+        if not by_date:
+            raise ValueError("Yahoo GSPC: no usable closes")
         return [SeriesPoint(observed, by_date[observed]) for observed in sorted(by_date)]
 
     @staticmethod
@@ -1508,6 +1615,92 @@ class PublicSourceClient:
             except ValueError:
                 continue
             points.append(SeriesPoint(observed, spread))
+        points.sort(key=lambda point: point.date)
+        return points
+
+    async def treasury_real_yield(self) -> list[SeriesPoint]:
+        """10Y real yield from the official Treasury par real yield curve.
+
+        Year CSVs are preferred. Early January also reads the previous year so
+        the series does not go empty at the calendar boundary. Month XML is
+        the backup when a yearly CSV is missing.
+        """
+        now = datetime.now(timezone.utc)
+        points: dict[date, SeriesPoint] = {}
+        years = [now.year - 1, now.year]
+        for year in years:
+            await self._merge_treasury_real_yield_csv(
+                points,
+                TREASURY_REAL_YIELD_CSV_URL.format(year=year),
+            )
+        if not points:
+            for month_back in (0, 1):
+                year = now.year
+                month = now.month - month_back
+                if month <= 0:
+                    year -= 1
+                    month += 12
+                url = TREASURY_REAL_YIELD_XML_URL.format(yyyymm=f"{year:04d}{month:02d}")
+                try:
+                    text = await self._get_text(url)
+                except (httpx.HTTPError, OSError):
+                    continue
+                for point in self._parse_treasury_real_yield_xml(text):
+                    points[point.date] = point
+        if not points:
+            raise ValueError("Treasury real yield: no 10Y observations")
+        return [points[observed] for observed in sorted(points)]
+
+    async def _merge_treasury_real_yield_csv(
+        self,
+        points: dict[date, SeriesPoint],
+        url: str,
+    ) -> None:
+        try:
+            text = await self._get_text(url)
+        except (httpx.HTTPError, OSError):
+            return
+        for point in self._parse_treasury_real_yield_csv(text):
+            points[point.date] = point
+
+    @staticmethod
+    def _parse_treasury_real_yield_csv(text: str) -> list[SeriesPoint]:
+        points: list[SeriesPoint] = []
+        for row in csv.DictReader(io.StringIO(text)):
+            raw_date = str(row.get("Date") or "").strip()
+            observed = None
+            for fmt in ("%m/%d/%Y", "%Y-%m-%d"):
+                try:
+                    observed = datetime.strptime(raw_date, fmt).date()
+                    break
+                except ValueError:
+                    continue
+            raw_value = str(row.get("10 YR") or "").strip()
+            if observed is None or raw_value.upper() in {"", "N/A", "NA"}:
+                continue
+            try:
+                value = float(raw_value)
+            except ValueError:
+                continue
+            points.append(SeriesPoint(observed, value, "U.S. Treasury"))
+        points.sort(key=lambda point: point.date)
+        return points
+
+    @staticmethod
+    def _parse_treasury_real_yield_xml(xml: str) -> list[SeriesPoint]:
+        blocks = re.findall(r"<m:properties>[\s\S]*?</m:properties>", xml)
+        points: list[SeriesPoint] = []
+        for block in blocks:
+            date_match = re.search(r"<d:NEW_DATE[^>]*>([^<]+)</d:NEW_DATE>", block)
+            ten_match = re.search(r"<d:TC_10YEAR[^>]*>([^<]*)</d:TC_10YEAR>", block)
+            if not date_match or not ten_match:
+                continue
+            try:
+                observed = date.fromisoformat(date_match.group(1)[:10])
+                value = float(ten_match.group(1))
+            except ValueError:
+                continue
+            points.append(SeriesPoint(observed, value, "U.S. Treasury"))
         points.sort(key=lambda point: point.date)
         return points
 

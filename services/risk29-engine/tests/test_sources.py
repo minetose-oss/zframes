@@ -236,9 +236,11 @@ async def test_fred_uses_official_api_when_key_is_set(monkeypatch):
     seen = {}
 
     async def fake_json(url, *, params=None):
-        seen["url"] = url
-        seen["params"] = dict(params or {})
-        return _observations()
+        if "api.stlouisfed.org" in str(url):
+            seen["url"] = url
+            seen["params"] = dict(params or {})
+            return _observations()
+        raise httpx.ConnectError("official close append unavailable")
 
     monkeypatch.setattr(client, "_get_json", fake_json)
     monkeypatch.setattr(
@@ -268,11 +270,12 @@ async def test_fred_graph_remains_keyless_without_secret(monkeypatch):
         return "observation_date,SP500\n2026-11-27,7100.5\n2026-11-26,.\n"
 
     monkeypatch.setattr(client, "_get_text", fake_text)
-    monkeypatch.setattr(
-        client,
-        "_get_json",
-        AsyncMock(side_effect=AssertionError("FRED API should not be called")),
-    )
+    async def fake_json(url, *, params=None):
+        if "api.stlouisfed.org" in str(url):
+            raise AssertionError("FRED API should not be called")
+        raise httpx.ConnectError("official close append unavailable")
+
+    monkeypatch.setattr(client, "_get_json", fake_json)
 
     points = await client.fred("SP500")
 
@@ -457,3 +460,180 @@ async def test_cftc_official_api_uses_exact_contract_and_full_lookback(monkeypat
     load.return_value = rows[:155]
     with pytest.raises(ValueError, match="insufficient history"):
         await client.cftc_equity_positioning()
+
+
+def test_treasury_real_yield_csv_reads_10y_column():
+    text = (
+        'Date,"5 YR","7 YR","10 YR","20 YR","30 YR"\n'
+        "12/28/2026,2.70,2.77,2.87,3.12,3.27\n"
+        "12/24/2026,2.70,2.77,2.87,3.13,3.27\n"
+        "12/23/2026,N/A,2.77,N/A,3.11,3.26\n"
+    )
+    points = PublicSourceClient._parse_treasury_real_yield_csv(text)
+    assert [point.date.isoformat() for point in points] == ["2026-12-24", "2026-12-28"]
+    assert points[-1].value == pytest.approx(2.87)
+    assert points[-1].source == "U.S. Treasury"
+
+
+def test_treasury_real_yield_xml_reads_tc_10year():
+    xml = (
+        "<m:properties>"
+        "<d:NEW_DATE>2026-12-28T00:00:00</d:NEW_DATE>"
+        "<d:TC_10YEAR>2.87</d:TC_10YEAR>"
+        "</m:properties>"
+    )
+    points = PublicSourceClient._parse_treasury_real_yield_xml(xml)
+    assert points[-1].date == date(2026, 12, 28)
+    assert points[-1].value == pytest.approx(2.87)
+
+
+@pytest.mark.asyncio
+async def test_treasury_real_yield_fetches_previous_year_csv(monkeypatch):
+    client = PublicSourceClient()
+    seen: list[str] = []
+
+    async def fake_text(url, *, params=None):
+        seen.append(url)
+        if "daily-treasury-rates.csv/2025/" in url:
+            return 'Date,"10 YR"\n12/31/2025,1.93\n'
+        if "daily-treasury-rates.csv/2026/" in url:
+            return 'Date,"10 YR"\n01/02/2026,1.94\n'
+        raise _http_status(url, 404)
+
+    monkeypatch.setattr(client, "_get_text", fake_text)
+    monkeypatch.setattr(
+        "risk29_engine.sources.datetime",
+        type("FrozenDateTime", (), {
+            "now": staticmethod(lambda tz=None: datetime(2026, 1, 5, tzinfo=timezone.utc)),
+            "strptime": datetime.strptime,
+        }),
+    )
+
+    points = await client.treasury_real_yield()
+    assert any("daily-treasury-rates.csv/2025/" in url for url in seen)
+    assert any("daily-treasury-rates.csv/2026/" in url for url in seen)
+    assert points[-1].date == date(2026, 1, 2)
+
+
+@pytest.mark.asyncio
+async def test_dfii10_falls_back_to_fred_when_treasury_real_yield_fails(monkeypatch):
+    monkeypatch.delenv("FRED_API_KEY", raising=False)
+    client = PublicSourceClient()
+
+    async def fake_text(url, *, params=None):
+        if "fredgraph.csv" in url or "id=DFII10" in str(params):
+            return "observation_date,DFII10\n2026-12-24,2.86\n"
+        raise _http_status(url, 503)
+
+    monkeypatch.setattr(client, "_get_text", fake_text)
+    points = await client.fred("DFII10")
+    assert points[-1].date == date(2026, 12, 24)
+    assert points[-1].value == pytest.approx(2.86)
+
+
+def test_yahoo_gspc_parser_reads_daily_closes():
+    body = {
+        "chart": {
+            "result": [
+                {
+                    "timestamp": [1798493400, 1798407000],
+                    "indicators": {"quote": [{"close": [7418.97, 7430.93]}]},
+                }
+            ]
+        }
+    }
+    points = PublicSourceClient._parse_yahoo_gspc_chart(body, date(2026, 12, 29))
+    assert points[-1].value == pytest.approx(7418.97)
+
+
+@pytest.mark.asyncio
+async def test_sp500_appends_nasdaq_closes_when_overlap_matches(monkeypatch):
+    client = PublicSourceClient()
+    base = [SeriesPoint(date(2026, 12, 24), 7430.93)]
+
+    async def fake_json(url, *, params=None):
+        assert "quote/SPX/historical" in url
+        return {
+            "data": {
+                "tradesTable": {
+                    "rows": [
+                        {"date": "12/28/2026", "close": "7,418.97"},
+                        {"date": "12/24/2026", "close": "7,430.93"},
+                    ]
+                }
+            }
+        }
+
+    monkeypatch.setattr(client, "_get_json", fake_json)
+    points = await client._extend_sp500(base, date(2026, 12, 29))
+    assert points[-1].date == date(2026, 12, 28)
+    assert points[-1].value == pytest.approx(7418.97)
+
+
+@pytest.mark.asyncio
+async def test_sp500_falls_back_to_yahoo_when_nasdaq_fails(monkeypatch):
+    client = PublicSourceClient()
+    base = [SeriesPoint(date(2026, 12, 24), 7430.93)]
+    seen: list[str] = []
+
+    async def fake_json(url, *, params=None):
+        seen.append(url)
+        if "nasdaq.com" in url:
+            raise httpx.ConnectError("nasdaq unavailable")
+        return {
+            "chart": {
+                "result": [
+                    {
+                        "timestamp": [
+                            int(datetime(2026, 12, 24, 21, tzinfo=timezone.utc).timestamp()),
+                            int(datetime(2026, 12, 28, 21, tzinfo=timezone.utc).timestamp()),
+                        ],
+                        "indicators": {"quote": [{"close": [7430.93, 7418.97]}]},
+                    }
+                ]
+            }
+        }
+
+    monkeypatch.setattr(client, "_get_json", fake_json)
+    points = await client._extend_sp500(base, date(2026, 12, 29))
+    assert any("nasdaq.com" in url for url in seen)
+    assert any("finance.yahoo.com" in url for url in seen)
+    assert points[-1].date == date(2026, 12, 28)
+
+
+@pytest.mark.asyncio
+async def test_sp500_outage_leaves_fred_series_unchanged(monkeypatch):
+    client = PublicSourceClient()
+    base = [SeriesPoint(date(2026, 12, 24), 7430.93)]
+
+    async def fake_json(url, *, params=None):
+        raise httpx.ConnectError("offline")
+
+    monkeypatch.setattr(client, "_get_json", fake_json)
+    points = await client._extend_sp500(base, date(2026, 12, 29))
+    assert points == base
+
+
+@pytest.mark.asyncio
+async def test_sp500_overlap_mismatch_does_not_splice_or_use_yahoo(monkeypatch):
+    client = PublicSourceClient()
+    base = [SeriesPoint(date(2026, 12, 24), 100.0)]
+    seen: list[str] = []
+
+    async def fake_json(url, *, params=None):
+        seen.append(url)
+        return {
+            "data": {
+                "tradesTable": {
+                    "rows": [
+                        {"date": "12/28/2026", "close": "7,418.97"},
+                        {"date": "12/24/2026", "close": "7,430.93"},
+                    ]
+                }
+            }
+        }
+
+    monkeypatch.setattr(client, "_get_json", fake_json)
+    points = await client._extend_sp500(base, date(2026, 12, 29))
+    assert points == base
+    assert all("yahoo" not in url for url in seen)

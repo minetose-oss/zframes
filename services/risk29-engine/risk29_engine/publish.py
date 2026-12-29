@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import logging
 import os
 import json
 import tempfile
@@ -13,6 +14,8 @@ from .briefing import _core_market_health, build_material_alert, build_thai_brie
 from .engine import Risk29Engine
 from .models import Risk29History, Risk29Snapshot
 from .sources import PublicSourceClient
+
+logger = logging.getLogger(__name__)
 
 
 async def _seed_previous(base_url: str | None, data_dir: Path) -> dict[str, str]:
@@ -42,6 +45,40 @@ async def _seed_previous(base_url: str | None, data_dir: Path) -> dict[str, str]
             (data_dir / name).write_text(validated.model_dump_json(indent=2))
             status[key] = "loaded"
     return status
+
+
+def _signal_is_usable(signal) -> bool:
+    return (
+        signal.state != "unavailable"
+        and signal.freshness in {"fresh", "delayed"}
+        and signal.value is not None
+        and signal.riskScore is not None
+    )
+
+
+def _unusable_signal_report(snapshot: Risk29Snapshot) -> str:
+    rows: list[str] = []
+    for signal in snapshot.signals:
+        if _signal_is_usable(signal):
+            continue
+        if signal.freshness == "error":
+            kind = "error"
+        elif signal.freshness == "stale":
+            kind = "stale"
+        else:
+            kind = signal.freshness
+        age = (
+            "none"
+            if signal.ageSeconds is None
+            else f"{signal.ageSeconds / 3600.0:.1f}h"
+        )
+        rows.append(
+            f"{signal.id}: {kind} asOf={signal.asOf} age={age} "
+            f"reason={signal.reason or 'none'}"
+        )
+    if not rows:
+        return "no unusable signals listed"
+    return "; ".join(rows)
 
 
 def _coalesce_history(
@@ -92,18 +129,16 @@ async def publish(
         previous_snapshot = engine.store.load_latest()
         snapshot = await engine.latest(force=True)
 
-        usable = sum(
-            signal.state != "unavailable"
-            and signal.freshness in {"fresh", "delayed"}
-            and signal.value is not None
-            and signal.riskScore is not None
-            for signal in snapshot.signals
-        )
+        usable = sum(_signal_is_usable(signal) for signal in snapshot.signals)
         if snapshot.score is None or usable < minimum_available:
+            report = _unusable_signal_report(snapshot)
+            logger.warning("Unusable Risk29 signals before publish refusal:\n%s", report)
+            print("Unusable Risk29 signals before publish refusal:")
+            print(report)
             raise RuntimeError(
                 "Refusing to publish low-coverage Risk29 snapshot: "
                 f"usable={usable}/{snapshot.health.total}, "
-                f"score={snapshot.score!r}"
+                f"score={snapshot.score!r}; {report}"
             )
 
         history = _coalesce_history(engine.history(365))

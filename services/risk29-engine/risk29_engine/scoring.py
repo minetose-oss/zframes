@@ -509,6 +509,11 @@ def direction_from_scores(current: float | None, previous: float | None) -> Risk
     return "worsening" if delta > 0 else "improving"
 
 
+def observation_age_seconds(as_of: date, now: datetime) -> float:
+    observed = datetime(as_of.year, as_of.month, as_of.day, tzinfo=timezone.utc)
+    return max(0.0, (now.astimezone(timezone.utc) - observed).total_seconds())
+
+
 def freshness_from_date(
     as_of: date | None,
     now: datetime,
@@ -517,12 +522,31 @@ def freshness_from_date(
 ) -> tuple[Risk29Freshness, float | None]:
     if as_of is None:
         return "error", None
-    observed = datetime(as_of.year, as_of.month, as_of.day, tzinfo=timezone.utc)
-    age_seconds = max(0.0, (now.astimezone(timezone.utc) - observed).total_seconds())
+    age_seconds = observation_age_seconds(as_of, now)
     age_hours = age_seconds / 3600.0
     if age_hours <= fresh_hours:
         return "fresh", age_seconds
     if age_hours <= delayed_hours:
+        return "delayed", age_seconds
+    return "stale", age_seconds
+
+
+def freshness_from_sessions(
+    as_of: date | None,
+    now: datetime,
+    fresh_sessions: int,
+    delayed_sessions: int,
+    sessions_behind: int,
+) -> tuple[Risk29Freshness, float | None]:
+    """Classify daily market prints by completed XNYS sessions, not wall-clock hours."""
+    if as_of is None:
+        return "error", None
+    if delayed_sessions < fresh_sessions:
+        raise ValueError("delayed_sessions cannot be below fresh_sessions")
+    age_seconds = observation_age_seconds(as_of, now)
+    if sessions_behind <= fresh_sessions:
+        return "fresh", age_seconds
+    if sessions_behind <= delayed_sessions:
         return "delayed", age_seconds
     return "stale", age_seconds
 
