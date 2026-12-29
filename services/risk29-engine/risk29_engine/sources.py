@@ -32,12 +32,9 @@ FRED_API_URL = "https://api.stlouisfed.org/fred/series/observations"
 # Official Nasdaq Composite daily closes. FRED's NASDAQCOM reprint of this
 # same index can stop several sessions behind Nasdaq's own history.
 NASDAQ_COMPOSITE_HISTORY_URL = "https://api.nasdaq.com/api/quote/COMP/historical"
-# Official S&P 500 history. FRED SP500 can lag the cash close; Nasdaq is the
-# primary append source and Yahoo ^GSPC is the fallback when Nasdaq fails.
-NASDAQ_SPX_HISTORY_URL = "https://api.nasdaq.com/api/quote/SPX/historical"
-YAHOO_GSPC_CHART_URL = (
-    "https://query1.finance.yahoo.com/v8/finance/chart/%5EGSPC"
-)
+# Eulerpool S&P 500 daily closes. FRED SP500 can lag the cash close. The key
+# is the EULERPOOL_API_KEY env var, sent as a Bearer header, and is never logged.
+EULERPOOL_SP500_URL = "https://api.eulerpool.com/api/1/index/quotes/sp500"
 OFR_URL = "https://www.financialresearch.gov/financial-stress-index/data/fsi.csv"
 LBMA_GOLD_URL = "https://prices.lbma.org.uk/json/gold_pm.json"
 SHILLER_PAGE_URL = "https://shillerdata.com/"
@@ -145,6 +142,13 @@ class PublicSourceClient:
     _gpr_cache: list[SeriesPoint] | None = field(default=None, init=False, repr=False)
     _gpr_cache_loaded_at: float = field(default=0.0, init=False, repr=False)
     _fred_api_announced: bool = field(default=False, init=False, repr=False)
+    _eulerpool_lock: asyncio.Lock = field(
+        default_factory=asyncio.Lock, init=False, repr=False
+    )
+    _eulerpool_sp500_attempted: bool = field(default=False, init=False, repr=False)
+    _eulerpool_sp500_cache: list[SeriesPoint] | None = field(
+        default=None, init=False, repr=False
+    )
 
     async def _get_text(self, url: str, *, params: dict[str, str] | None = None) -> str:
         timeout = httpx.Timeout(self.timeout_seconds, connect=min(10.0, self.timeout_seconds))
@@ -214,25 +218,36 @@ class PublicSourceClient:
         assert last_error is not None
         raise last_error
 
-    async def _get_json(self, url: str, *, params: dict[str, str] | None = None):
+    async def _get_json(
+        self,
+        url: str,
+        *,
+        params: dict[str, str] | None = None,
+        headers: dict[str, str] | None = None,
+        retry_attempts: int | None = None,
+    ):
         timeout = httpx.Timeout(self.timeout_seconds, connect=min(10.0, self.timeout_seconds))
         last_error: Exception | None = None
-        for attempt in range(max(1, self.retry_attempts)):
+        attempts = self.retry_attempts if retry_attempts is None else retry_attempts
+        request_headers = {
+            "User-Agent": "risk29-engine/0.1",
+            "Accept": "application/json,*/*",
+        }
+        if headers:
+            request_headers.update(headers)
+        for attempt in range(max(1, attempts)):
             try:
                 async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
                     response = await client.get(
                         url,
                         params=params,
-                        headers={
-                            "User-Agent": "risk29-engine/0.1",
-                            "Accept": "application/json,*/*",
-                        },
+                        headers=request_headers,
                     )
                     response.raise_for_status()
                     return response.json()
             except httpx.TransportError as exc:
                 last_error = exc
-                if attempt + 1 >= max(1, self.retry_attempts):
+                if attempt + 1 >= max(1, attempts):
                     raise
                 await asyncio.sleep(0.35 * (attempt + 1))
         assert last_error is not None
@@ -688,6 +703,10 @@ class PublicSourceClient:
     def _fred_api_key() -> str:
         return os.getenv("FRED_API_KEY", "").strip()
 
+    @staticmethod
+    def _eulerpool_api_key() -> str:
+        return os.getenv("EULERPOOL_API_KEY", "").strip()
+
     async def _fred_primary(self, series_id: str) -> list[SeriesPoint]:
         # Risk29 only needs enough daily history for MA200 / 20-session momentum.
         # Asking FRED for the full lifetime of each series is needlessly heavy in
@@ -1041,36 +1060,80 @@ class PublicSourceClient:
         points: list[SeriesPoint],
         today: date,
     ) -> list[SeriesPoint]:
-        """Append official S&P 500 closes that FRED has not reprinted yet.
+        """Append Eulerpool S&P 500 closes that FRED has not reprinted yet.
 
-        Nasdaq is tried first. Yahoo ^GSPC is used only when Nasdaq fails.
-        Overlapping sessions must match, and any outage leaves FRED unchanged.
+        The overlapping session must match. If the key is unset or Eulerpool
+        fails, the FRED series is left unchanged. One Eulerpool request is
+        reused for every SP500 consumer in the same run.
         """
-        start = max(points[-1].date - timedelta(days=14), today - timedelta(days=800))
-        extra: list[SeriesPoint] | None = None
-        try:
-            body = await self._get_json(
-                NASDAQ_SPX_HISTORY_URL,
-                params={
-                    "assetclass": "index",
-                    "fromdate": start.isoformat(),
-                    "todate": today.isoformat(),
-                    "limit": "500",
-                },
-            )
-            extra = self._parse_nasdaq_composite_history(body)
-        except (httpx.HTTPError, ValueError, TypeError, OSError, KeyError):
-            extra = None
-        if extra is None:
-            try:
-                body = await self._get_json(
-                    YAHOO_GSPC_CHART_URL,
-                    params={"range": "1mo", "interval": "1d"},
-                )
-                extra = self._parse_yahoo_gspc_chart(body, today)
-            except (httpx.HTTPError, ValueError, TypeError, OSError, KeyError):
-                return points
+        extra = await self._eulerpool_sp500(today)
+        if not extra:
+            return points
         return self._extend_with_newer_closes(points, extra)
+
+    async def _eulerpool_sp500(self, today: date) -> list[SeriesPoint] | None:
+        if not self._eulerpool_api_key():
+            return None
+        async with self._eulerpool_lock:
+            if self._eulerpool_sp500_attempted:
+                return self._eulerpool_sp500_cache
+            self._eulerpool_sp500_attempted = True
+            try:
+                payload = await self._get_json(
+                    EULERPOOL_SP500_URL,
+                    headers={
+                        "Authorization": f"Bearer {self._eulerpool_api_key()}",
+                    },
+                    retry_attempts=1,
+                )
+                self._eulerpool_sp500_cache = self._parse_eulerpool_sp500(payload, today)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                response = getattr(exc, "response", None)
+                status = getattr(response, "status_code", None)
+                detail = f"HTTP {status}" if status else type(exc).__name__
+                logger.warning("Eulerpool SP500 failed error=%s", detail)
+                self._eulerpool_sp500_cache = None
+            return self._eulerpool_sp500_cache
+
+    @staticmethod
+    def _parse_eulerpool_sp500(body: object, today: date) -> list[SeriesPoint]:
+        if not isinstance(body, dict):
+            raise ValueError("Eulerpool SP500: unexpected response")
+        quotes = body.get("quotes")
+        if not isinstance(quotes, list):
+            raise ValueError("Eulerpool SP500: no quotes")
+        by_date: dict[date, float] = {}
+        for row in quotes:
+            if not isinstance(row, dict):
+                continue
+            try:
+                observed = datetime.fromtimestamp(
+                    int(row.get("timestamp")) / 1000.0,
+                    tz=timezone.utc,
+                ).date()
+                value = float(row.get("price"))
+            except (ValueError, TypeError, OSError, OverflowError):
+                continue
+            if observed <= today and value > 0:
+                by_date[observed] = value
+        latest = body.get("latest")
+        if isinstance(latest, dict):
+            try:
+                observed = datetime.fromtimestamp(
+                    int(latest.get("timestamp")) / 1000.0,
+                    tz=timezone.utc,
+                ).date()
+                value = float(latest.get("price"))
+            except (ValueError, TypeError, OSError, OverflowError):
+                observed = None
+                value = None
+            if observed is not None and value is not None and observed <= today and value > 0:
+                by_date[observed] = value
+        if not by_date:
+            raise ValueError("Eulerpool SP500: no usable closes")
+        return [SeriesPoint(observed, by_date[observed]) for observed in sorted(by_date)]
 
     @staticmethod
     def _parse_nasdaq_composite_history(body: object) -> list[SeriesPoint]:
@@ -1095,45 +1158,6 @@ class PublicSourceClient:
             by_date[observed] = value
         if not by_date:
             raise ValueError("Nasdaq composite: no usable closes")
-        return [SeriesPoint(observed, by_date[observed]) for observed in sorted(by_date)]
-
-    @staticmethod
-    def _parse_yahoo_gspc_chart(body: object, today: date) -> list[SeriesPoint]:
-        if not isinstance(body, dict):
-            raise ValueError("Yahoo GSPC: unexpected response")
-        chart = body.get("chart")
-        results = chart.get("result") if isinstance(chart, dict) else None
-        if not isinstance(results, list) or not results:
-            raise ValueError("Yahoo GSPC: no chart result")
-        first = results[0]
-        if not isinstance(first, dict):
-            raise ValueError("Yahoo GSPC: unexpected chart result")
-        timestamps = first.get("timestamp")
-        indicators = first.get("indicators")
-        quote = None
-        if isinstance(indicators, dict):
-            quotes = indicators.get("quote")
-            if isinstance(quotes, list) and quotes:
-                quote = quotes[0]
-        closes = quote.get("close") if isinstance(quote, dict) else None
-        if not isinstance(timestamps, list) or not isinstance(closes, list):
-            raise ValueError("Yahoo GSPC: missing timestamps or closes")
-        by_date: dict[date, float] = {}
-        for raw_ts, raw_close in zip(timestamps, closes):
-            if raw_close is None:
-                continue
-            try:
-                observed = datetime.fromtimestamp(
-                    int(raw_ts),
-                    tz=timezone.utc,
-                ).astimezone(ZoneInfo("America/New_York")).date()
-                value = float(raw_close)
-            except (ValueError, TypeError, OSError, OverflowError):
-                continue
-            if observed <= today and value > 0:
-                by_date[observed] = value
-        if not by_date:
-            raise ValueError("Yahoo GSPC: no usable closes")
         return [SeriesPoint(observed, by_date[observed]) for observed in sorted(by_date)]
 
     @staticmethod

@@ -89,6 +89,9 @@ jobs:
           # runners. This free key switches those series to api.stlouisfed.org.
           # Add it as a repository Actions secret named FRED_API_KEY.
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          # Optional. When set, newer S&P 500 closes are appended from Eulerpool.
+          # Add it as a repository Actions secret named EULERPOOL_API_KEY.
+          EULERPOOL_API_KEY: ${{ secrets.EULERPOOL_API_KEY }}
         run: >-
           python -m risk29_engine.publish
           --output-dir /tmp/risk29-published

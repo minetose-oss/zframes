@@ -232,6 +232,7 @@ def _observations():
 @pytest.mark.asyncio
 async def test_fred_uses_official_api_when_key_is_set(monkeypatch):
     monkeypatch.setenv("FRED_API_KEY", "test-key-not-real")
+    monkeypatch.delenv("EULERPOOL_API_KEY", raising=False)
     client = PublicSourceClient()
     seen = {}
 
@@ -261,6 +262,7 @@ async def test_fred_uses_official_api_when_key_is_set(monkeypatch):
 @pytest.mark.asyncio
 async def test_fred_graph_remains_keyless_without_secret(monkeypatch):
     monkeypatch.delenv("FRED_API_KEY", raising=False)
+    monkeypatch.delenv("EULERPOOL_API_KEY", raising=False)
     client = PublicSourceClient()
     seen = {}
 
@@ -288,6 +290,7 @@ async def test_fred_graph_remains_keyless_without_secret(monkeypatch):
 async def test_fred_api_error_omits_secret(monkeypatch):
     secret = "super-secret-value"
     monkeypatch.setenv("FRED_API_KEY", secret)
+    monkeypatch.delenv("EULERPOOL_API_KEY", raising=False)
     client = PublicSourceClient()
     request = httpx.Request(
         "GET",
@@ -531,82 +534,71 @@ async def test_dfii10_falls_back_to_fred_when_treasury_real_yield_fails(monkeypa
     assert points[-1].value == pytest.approx(2.86)
 
 
-def test_yahoo_gspc_parser_reads_daily_closes():
-    body = {
-        "chart": {
-            "result": [
-                {
-                    "timestamp": [1798493400, 1798407000],
-                    "indicators": {"quote": [{"close": [7418.97, 7430.93]}]},
-                }
-            ]
-        }
+def _eulerpool_body():
+    return {
+        "symbol": "^GSPC",
+        "name": "S&P 500",
+        "currency": "USD",
+        "variant": "price",
+        "latest": {"timestamp": 1798416000000, "price": 7418.97},
+        "quotes": [
+            {"timestamp": 1798070400000, "price": 7430.93},
+            {"timestamp": 1798416000000, "price": 7418.97},
+        ],
     }
-    points = PublicSourceClient._parse_yahoo_gspc_chart(body, date(2026, 12, 29))
+
+
+def test_eulerpool_sp500_parser_reads_utc_session_dates():
+    points = PublicSourceClient._parse_eulerpool_sp500(_eulerpool_body(), date(2026, 12, 29))
+    assert [point.date.isoformat() for point in points] == ["2026-12-24", "2026-12-28"]
     assert points[-1].value == pytest.approx(7418.97)
 
 
 @pytest.mark.asyncio
-async def test_sp500_appends_nasdaq_closes_when_overlap_matches(monkeypatch):
+async def test_sp500_appends_eulerpool_closes_when_overlap_matches(monkeypatch):
+    monkeypatch.setenv("EULERPOOL_API_KEY", "eulerpool-test-key")
     client = PublicSourceClient()
     base = [SeriesPoint(date(2026, 12, 24), 7430.93)]
+    seen = {}
 
-    async def fake_json(url, *, params=None):
-        assert "quote/SPX/historical" in url
-        return {
-            "data": {
-                "tradesTable": {
-                    "rows": [
-                        {"date": "12/28/2026", "close": "7,418.97"},
-                        {"date": "12/24/2026", "close": "7,430.93"},
-                    ]
-                }
-            }
-        }
+    async def fake_json(url, *, params=None, headers=None, retry_attempts=None):
+        seen["url"] = url
+        seen["headers"] = dict(headers or {})
+        seen["retry_attempts"] = retry_attempts
+        seen["params"] = params
+        return _eulerpool_body()
 
     monkeypatch.setattr(client, "_get_json", fake_json)
     points = await client._extend_sp500(base, date(2026, 12, 29))
+    assert seen["url"] == "https://api.eulerpool.com/api/1/index/quotes/sp500"
+    assert seen["headers"]["Authorization"] == "Bearer eulerpool-test-key"
+    assert seen["params"] is None
+    assert seen["retry_attempts"] == 1
     assert points[-1].date == date(2026, 12, 28)
     assert points[-1].value == pytest.approx(7418.97)
 
 
 @pytest.mark.asyncio
-async def test_sp500_falls_back_to_yahoo_when_nasdaq_fails(monkeypatch):
+async def test_sp500_skips_eulerpool_when_key_is_unset(monkeypatch):
+    monkeypatch.delenv("EULERPOOL_API_KEY", raising=False)
     client = PublicSourceClient()
     base = [SeriesPoint(date(2026, 12, 24), 7430.93)]
-    seen: list[str] = []
 
-    async def fake_json(url, *, params=None):
-        seen.append(url)
-        if "nasdaq.com" in url:
-            raise httpx.ConnectError("nasdaq unavailable")
-        return {
-            "chart": {
-                "result": [
-                    {
-                        "timestamp": [
-                            int(datetime(2026, 12, 24, 21, tzinfo=timezone.utc).timestamp()),
-                            int(datetime(2026, 12, 28, 21, tzinfo=timezone.utc).timestamp()),
-                        ],
-                        "indicators": {"quote": [{"close": [7430.93, 7418.97]}]},
-                    }
-                ]
-            }
-        }
+    async def fake_json(url, *, params=None, headers=None, retry_attempts=None):
+        raise AssertionError("Eulerpool should not be called without a key")
 
     monkeypatch.setattr(client, "_get_json", fake_json)
     points = await client._extend_sp500(base, date(2026, 12, 29))
-    assert any("nasdaq.com" in url for url in seen)
-    assert any("finance.yahoo.com" in url for url in seen)
-    assert points[-1].date == date(2026, 12, 28)
+    assert points == base
 
 
 @pytest.mark.asyncio
-async def test_sp500_outage_leaves_fred_series_unchanged(monkeypatch):
+async def test_sp500_eulerpool_outage_leaves_fred_series_unchanged(monkeypatch):
+    monkeypatch.setenv("EULERPOOL_API_KEY", "eulerpool-test-key")
     client = PublicSourceClient()
     base = [SeriesPoint(date(2026, 12, 24), 7430.93)]
 
-    async def fake_json(url, *, params=None):
+    async def fake_json(url, *, params=None, headers=None, retry_attempts=None):
         raise httpx.ConnectError("offline")
 
     monkeypatch.setattr(client, "_get_json", fake_json)
@@ -615,25 +607,64 @@ async def test_sp500_outage_leaves_fred_series_unchanged(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_sp500_overlap_mismatch_does_not_splice_or_use_yahoo(monkeypatch):
+async def test_sp500_overlap_mismatch_does_not_splice_eulerpool(monkeypatch):
+    monkeypatch.setenv("EULERPOOL_API_KEY", "eulerpool-test-key")
     client = PublicSourceClient()
     base = [SeriesPoint(date(2026, 12, 24), 100.0)]
-    seen: list[str] = []
 
-    async def fake_json(url, *, params=None):
-        seen.append(url)
-        return {
-            "data": {
-                "tradesTable": {
-                    "rows": [
-                        {"date": "12/28/2026", "close": "7,418.97"},
-                        {"date": "12/24/2026", "close": "7,430.93"},
-                    ]
-                }
-            }
-        }
+    async def fake_json(url, *, params=None, headers=None, retry_attempts=None):
+        return _eulerpool_body()
 
     monkeypatch.setattr(client, "_get_json", fake_json)
     points = await client._extend_sp500(base, date(2026, 12, 29))
     assert points == base
-    assert all("yahoo" not in url for url in seen)
+
+
+@pytest.mark.asyncio
+async def test_eulerpool_is_requested_once_per_run(monkeypatch):
+    monkeypatch.setenv("EULERPOOL_API_KEY", "eulerpool-test-key")
+    client = PublicSourceClient()
+    calls = {"count": 0}
+
+    async def fake_json(url, *, params=None, headers=None, retry_attempts=None):
+        calls["count"] += 1
+        return _eulerpool_body()
+
+    monkeypatch.setattr(client, "_get_json", fake_json)
+    first = await client._extend_sp500(
+        [SeriesPoint(date(2026, 12, 24), 7430.93)],
+        date(2026, 12, 29),
+    )
+    second = await client._extend_sp500(
+        [SeriesPoint(date(2026, 12, 24), 7430.93)],
+        date(2026, 12, 29),
+    )
+    assert calls["count"] == 1
+    assert first[-1].date == date(2026, 12, 28)
+    assert second[-1].date == date(2026, 12, 28)
+
+
+@pytest.mark.asyncio
+async def test_eulerpool_error_omits_secret(monkeypatch, caplog):
+    secret = "eulerpool-super-secret"
+    monkeypatch.setenv("EULERPOOL_API_KEY", secret)
+    client = PublicSourceClient()
+    request = httpx.Request(
+        "GET",
+        "https://api.eulerpool.com/api/1/index/quotes/sp500",
+        headers={"Authorization": f"Bearer {secret}"},
+    )
+    response = httpx.Response(401, request=request, text="unauthorized")
+
+    async def fake_json(url, *, params=None, headers=None, retry_attempts=None):
+        raise httpx.HTTPStatusError("boom", request=request, response=response)
+
+    monkeypatch.setattr(client, "_get_json", fake_json)
+    with caplog.at_level("WARNING"):
+        points = await client._extend_sp500(
+            [SeriesPoint(date(2026, 12, 24), 7430.93)],
+            date(2026, 12, 29),
+        )
+    assert points[-1].value == pytest.approx(7430.93)
+    assert secret not in caplog.text
+    assert "HTTP 401" in caplog.text
