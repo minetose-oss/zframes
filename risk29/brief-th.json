@@ -1,16 +1,16 @@
 {
   "schemaVersion": "1",
-  "generatedAt": "2026-12-28T15:13:42.202458+00:00",
-  "score": 40.2,
+  "generatedAt": "2026-12-29T04:47:53.992776+00:00",
+  "score": 37.61,
   "state": "watch",
   "posture": "ตรวจสอบข้อมูลก่อนตัดสินใจ",
-  "whatChanged": "Risk29 เพิ่มขึ้น 1.7 จุดจากรอบก่อน",
-  "why": "หมวดความเสี่ยงสูงสุด: Valuation 62, Qualitative 47 · ตัวขับเคลื่อนหลัก: CCC-BB Stress Spread (risk 78, impact 10.9 จุด), US IG OAS (risk 47, impact 6.5 จุด), US HY OAS (risk 39, impact 5.4 จุด) · มีข้อมูลที่ต้องตรวจสอบ 8 รายการ · ข้อมูลล่าช้า 15 รายการ · ราคาปิดยังไม่ครบ 0/3 (รอบ 2026-12-24)",
+  "whatChanged": "Risk29 ลดลง 2.6 จุดจากรอบก่อน",
+  "why": "หมวดความเสี่ยงสูงสุด: Valuation 62, Qualitative 43 · ตัวขับเคลื่อนหลัก: 10Y TIPS Real Yield (risk 85, impact 5.9 จุด), Core Inflation Momentum (risk 59, impact 4.1 จุด), CAPE / Long-Term Valuation (risk 85, impact 4.0 จุด) · มีข้อมูลที่ต้องตรวจสอบ 8 รายการ · ข้อมูลล่าช้า 6 รายการ · ราคาปิดยังไม่ครบ 2/3 (รอบ 2026-12-28)",
   "actionToday": "พักการปรับพอร์ตที่อาศัย Risk29 จนกว่าจะยืนยันความครบถ้วนของข้อมูล",
   "confidence": "degraded",
   "topDrivers": [
-    "CCC-BB Stress Spread (risk 78, impact 10.9 จุด)",
-    "US IG OAS (risk 47, impact 6.5 จุด)",
-    "US HY OAS (risk 39, impact 5.4 จุด)"
+    "10Y TIPS Real Yield (risk 85, impact 5.9 จุด)",
+    "Core Inflation Momentum (risk 59, impact 4.1 จุด)",
+    "CAPE / Long-Term Valuation (risk 85, impact 4.0 จุด)"
   ]
 }
