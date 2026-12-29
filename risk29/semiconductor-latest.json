@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-26T07:17:35.177045+00:00",
-  "expectedSession": "2026-12-24",
+  "generatedAt": "2026-12-29T06:59:30.374954+00:00",
+  "expectedSession": "2026-12-28",
   "provider": "Stooq",
   "providerType": "daily historical OHLCV",
   "symbols": {
