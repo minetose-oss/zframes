@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-29T04:47:53.992776+00:00",
+  "generatedAt": "2026-12-29T06:18:41.223272+00:00",
   "providers": {
     "DCOILWTICO": {
       "provider": "EIA",
@@ -15,7 +15,108 @@
       "providerHealth": "HEALTHY",
       "lastObservation": "2026-12-22",
       "mergeStatus": "no_new_data",
-      "dataFreshness": "delayed"
+      "dataFreshness": "stale"
+    }
+  },
+  "coverage": {
+    "generatedAt": "2026-12-29T06:18:41.223272+00:00",
+    "usable": 21,
+    "excluded": [
+      {
+        "id": "sp500_trend",
+        "asOf": "2026-12-24",
+        "freshness": "stale"
+      },
+      {
+        "id": "hy_oas",
+        "asOf": "2026-12-24",
+        "freshness": "stale"
+      },
+      {
+        "id": "ig_oas",
+        "asOf": "2026-12-24",
+        "freshness": "stale"
+      },
+      {
+        "id": "baa_treasury_spread",
+        "asOf": "2026-12-23",
+        "freshness": "stale"
+      },
+      {
+        "id": "ccc_bb_stress_spread",
+        "asOf": "2026-12-24",
+        "freshness": "stale"
+      },
+      {
+        "id": "sofr_iorb_funding_spread",
+        "asOf": "2026-12-24",
+        "freshness": "stale"
+      },
+      {
+        "id": "oil_shock",
+        "asOf": "2026-12-22",
+        "freshness": "stale"
+      },
+      {
+        "id": "realized_volatility_regime",
+        "asOf": "2026-12-24",
+        "freshness": "stale"
+      }
+    ],
+    "dailySources": {
+      "SP500": {
+        "status": "secondary_unverified",
+        "primaryAsOf": "2026-12-24",
+        "asOf": "2026-12-24",
+        "route": "FRED recent observations"
+      },
+      "BAMLH0A0HYM2": {
+        "status": "no_new_observation",
+        "primaryAsOf": "2026-12-24",
+        "asOf": "2026-12-24",
+        "route": "FRED recent observations"
+      },
+      "BAMLC0A0CM": {
+        "status": "no_new_observation",
+        "primaryAsOf": "2026-12-24",
+        "asOf": "2026-12-24",
+        "route": "FRED recent observations"
+      },
+      "DFII10": {
+        "status": "extended",
+        "primaryAsOf": "2026-12-24",
+        "asOf": "2026-12-28",
+        "route": "US Treasury 10Y par real yield"
+      },
+      "BAA10Y": {
+        "status": "no_new_observation",
+        "primaryAsOf": "2026-12-23",
+        "asOf": "2026-12-23",
+        "route": "FRED recent observations"
+      },
+      "BAMLH0A3HYC": {
+        "status": "no_new_observation",
+        "primaryAsOf": "2026-12-24",
+        "asOf": "2026-12-24",
+        "route": "FRED recent observations"
+      },
+      "BAMLH0A1HYBB": {
+        "status": "no_new_observation",
+        "primaryAsOf": "2026-12-24",
+        "asOf": "2026-12-24",
+        "route": "FRED recent observations"
+      },
+      "SOFR": {
+        "status": "no_new_observation",
+        "primaryAsOf": "2026-12-24",
+        "asOf": "2026-12-24",
+        "route": "NY Fed SOFR"
+      },
+      "IORB": {
+        "status": "primary",
+        "primaryAsOf": "2026-12-29",
+        "asOf": "2026-12-29"
+      }
     }
   },
   "coreMarketSession": {
