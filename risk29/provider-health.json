@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-29T06:18:41.223272+00:00",
+  "generatedAt": "2026-12-29T06:26:08.694995+00:00",
   "providers": {
     "DCOILWTICO": {
       "provider": "EIA",
@@ -15,12 +15,12 @@
       "providerHealth": "HEALTHY",
       "lastObservation": "2026-12-22",
       "mergeStatus": "no_new_data",
-      "dataFreshness": "stale"
+      "dataFreshness": "delayed"
     }
   },
   "coverage": {
-    "generatedAt": "2026-12-29T06:18:41.223272+00:00",
-    "usable": 21,
+    "generatedAt": "2026-12-29T06:26:08.694995+00:00",
+    "usable": 22,
     "excluded": [
       {
         "id": "sp500_trend",
@@ -53,11 +53,6 @@
         "freshness": "stale"
       },
       {
-        "id": "oil_shock",
-        "asOf": "2026-12-22",
-        "freshness": "stale"
-      },
-      {
         "id": "realized_volatility_regime",
         "asOf": "2026-12-24",
         "freshness": "stale"
@@ -65,7 +60,7 @@
     ],
     "dailySources": {
       "SP500": {
-        "status": "secondary_unverified",
+        "status": "no_new_observation",
         "primaryAsOf": "2026-12-24",
         "asOf": "2026-12-24",
         "route": "FRED recent observations"
