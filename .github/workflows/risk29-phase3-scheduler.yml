@@ -7,9 +7,12 @@ name: Risk29 Phase 3 scheduler
 # bot can push there without main's review rules.
 on:
   schedule:
+    # UTC. US Mon-Fri close -> Tue-Sat in Bangkok. Keep the daily 06:30 LINE slot.
+    - cron: "15 22 * * 1-5" # 05:15 Bangkok, previous UTC day
     - cron: "30 23 * * *"
-    # Catch up after the latest US cash close and before the 08:40 Bangkok brief.
+    - cron: "0 0 * * 2-6" # 07:00 Bangkok
     - cron: "47 0 * * 2-6"
+    - cron: "15 1 * * 2-6" # 08:15 Bangkok, ahead of the 08:40 brief
     - cron: "0 6 * * 1-5"
     # Additional polling, not an asserted EIA release time (UTC).
     - cron: "20 16,20 * * 1-5"
