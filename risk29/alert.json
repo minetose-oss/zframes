@@ -1,10 +1,13 @@
 {
   "schemaVersion": "1",
-  "generatedAt": "2026-12-29T07:42:59.729524+00:00",
-  "shouldNotify": false,
-  "severity": "clear",
-  "score": 39.94,
+  "generatedAt": "2026-12-29T14:18:43.025453+00:00",
+  "shouldNotify": true,
+  "severity": "review",
+  "score": 41.85,
   "state": "watch",
-  "reasons": [],
-  "messageThai": "Risk29 WATCH 39.9 — ไม่มี Material Change"
+  "reasons": [
+    "หมวด Liquidity เปลี่ยน +11.7 จุด",
+    "data-health issue ฟื้นตัว 1 รายการ"
+  ],
+  "messageThai": "Risk29 WATCH 41.9 — หมวด Liquidity เปลี่ยน +11.7 จุด · data-health issue ฟื้นตัว 1 รายการ"
 }

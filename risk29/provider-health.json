@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-29T07:42:59.729524+00:00",
+  "generatedAt": "2026-12-29T14:18:43.025453+00:00",
   "providers": {
     "DCOILWTICO": {
       "provider": "EIA",
@@ -19,8 +19,8 @@
     }
   },
   "coverage": {
-    "generatedAt": "2026-12-29T07:42:59.729524+00:00",
-    "usable": 22,
+    "generatedAt": "2026-12-29T14:18:43.025453+00:00",
+    "usable": 23,
     "excluded": [
       {
         "id": "sp500_trend",
@@ -44,11 +44,6 @@
       },
       {
         "id": "ccc_bb_stress_spread",
-        "asOf": "2026-12-24",
-        "freshness": "stale"
-      },
-      {
-        "id": "sofr_iorb_funding_spread",
         "asOf": "2026-12-24",
         "freshness": "stale"
       },
@@ -102,10 +97,9 @@
         "route": "FRED recent observations"
       },
       "SOFR": {
-        "status": "no_new_observation",
-        "primaryAsOf": "2026-12-24",
-        "asOf": "2026-12-24",
-        "route": "NY Fed SOFR"
+        "status": "primary",
+        "primaryAsOf": "2026-12-28",
+        "asOf": "2026-12-28"
       },
       "IORB": {
         "status": "primary",
