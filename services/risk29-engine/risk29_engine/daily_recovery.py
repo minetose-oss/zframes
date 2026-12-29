@@ -77,7 +77,7 @@ def reconcile(base, extra, end, sessions=None):
                 point.value, by_day[point.date].value, rel_tol=0, abs_tol=1e-8):
             raise ValueError("Conflicting overlap")
     days = sorted(day for day in by_day if day > last)
-    if sessions is not None and set(days) != {d for d in sessions if last < d <= end}:
+    if sessions is not None and days and set(days) != {d for d in sessions if last < d <= end}:
         raise ValueError("Incomplete session coverage")
     return [*base, *(by_day[day] for day in days)]
 
@@ -97,10 +97,13 @@ class PublicationInputs:
         return getattr(self.client, name)
 
     async def fred(self, series):
-        if series not in DAILY:
+        # Oil shock and cross-asset correlation share the EIA release record.
+        # A second request could reset provider_health while the first returns.
+        if series not in DAILY and series != "DCOILWTICO":
             return await self.client.fred(series)
         if series not in self.tasks:
-            self.tasks[series] = asyncio.create_task(self._daily(series))
+            fetch = self.client.fred if series == "DCOILWTICO" else self._daily
+            self.tasks[series] = asyncio.create_task(fetch(series))
         return await self.tasks[series]
 
     async def _daily(self, series):
