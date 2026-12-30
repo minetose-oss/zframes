@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-30T03:37:19.560364+00:00",
+  "generatedAt": "2026-12-30T05:34:18.361120+00:00",
   "providers": {
     "DCOILWTICO": {
       "provider": "EIA",
       "series": "DCOILWTICO",
       "releaseTimezone": "America/New_York",
       "nextReleaseAt": null,
-      "releaseStatus": "AWAITING_RELEASE",
+      "releaseStatus": "RELEASE_DAY",
       "sources": {
         "xls": "HEALTHY",
         "html": "HEALTHY"
@@ -19,7 +19,7 @@
     }
   },
   "coverage": {
-    "generatedAt": "2026-12-30T03:37:19.560364+00:00",
+    "generatedAt": "2026-12-30T05:34:18.361120+00:00",
     "usable": 28,
     "excluded": [
       {
@@ -30,10 +30,9 @@
     ],
     "dailySources": {
       "SP500": {
-        "status": "no_new_observation",
-        "primaryAsOf": "2026-12-28",
-        "asOf": "2026-12-28",
-        "route": "FRED recent observations"
+        "status": "primary",
+        "primaryAsOf": "2026-12-29",
+        "asOf": "2026-12-29"
       },
       "BAMLH0A0HYM2": {
         "status": "no_new_observation",
@@ -72,9 +71,10 @@
         "route": "FRED recent observations"
       },
       "SOFR": {
-        "status": "primary",
+        "status": "no_new_observation",
         "primaryAsOf": "2026-12-28",
-        "asOf": "2026-12-28"
+        "asOf": "2026-12-28",
+        "route": "NY Fed SOFR"
       },
       "IORB": {
         "status": "primary",
@@ -86,16 +86,13 @@
   "coreMarketSession": {
     "expectedSession": "2026-12-29",
     "observedSessions": {
-      "sp500_trend": "2026-12-28",
-      "nasdaq_trend": "2026-12-28",
+      "sp500_trend": "2026-12-29",
+      "nasdaq_trend": "2026-12-29",
       "vix": "2026-12-29"
     },
-    "currentCount": 1,
+    "currentCount": 3,
     "total": 3,
-    "pass": false,
-    "pending": [
-      "sp500_trend",
-      "nasdaq_trend"
-    ]
+    "pass": true,
+    "pending": []
   }
 }
