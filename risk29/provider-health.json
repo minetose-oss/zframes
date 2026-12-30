@@ -1,74 +1,63 @@
 {
-  "generatedAt": "2026-12-30T13:28:46.685687+00:00",
+  "generatedAt": "2026-12-30T22:06:56.121674+00:00",
   "providers": {
     "DCOILWTICO": {
       "provider": "EIA",
       "series": "DCOILWTICO",
       "releaseTimezone": "America/New_York",
       "nextReleaseAt": null,
-      "releaseStatus": "RELEASE_DAY",
+      "releaseStatus": "AWAITING_RELEASE",
       "sources": {
         "xls": "HEALTHY",
         "html": "HEALTHY"
       },
-      "nextReleaseDate": "2026-12-30",
+      "nextReleaseDate": "2027-01-06",
       "providerHealth": "HEALTHY",
-      "lastObservation": "2026-12-22",
+      "lastObservation": "2026-12-29",
       "mergeStatus": "no_new_data",
-      "dataFreshness": "delayed"
+      "dataFreshness": "fresh"
     }
   },
   "coverage": {
-    "generatedAt": "2026-12-30T13:28:46.685687+00:00",
-    "usable": 28,
-    "excluded": [
-      {
-        "id": "baa_treasury_spread",
-        "asOf": "2026-12-24",
-        "freshness": "stale"
-      }
-    ],
+    "generatedAt": "2026-12-30T22:06:56.121674+00:00",
+    "usable": 29,
+    "excluded": [],
     "dailySources": {
       "SP500": {
+        "status": "no_new_observation",
+        "primaryAsOf": "2026-12-29",
+        "asOf": "2026-12-29",
+        "route": "FRED recent observations"
+      },
+      "BAMLH0A0HYM2": {
         "status": "primary",
         "primaryAsOf": "2026-12-29",
         "asOf": "2026-12-29"
       },
-      "BAMLH0A0HYM2": {
-        "status": "no_new_observation",
-        "primaryAsOf": "2026-12-28",
-        "asOf": "2026-12-28",
-        "route": "FRED recent observations"
-      },
       "BAMLC0A0CM": {
-        "status": "no_new_observation",
-        "primaryAsOf": "2026-12-28",
-        "asOf": "2026-12-28",
-        "route": "FRED recent observations"
+        "status": "primary",
+        "primaryAsOf": "2026-12-29",
+        "asOf": "2026-12-29"
       },
       "DFII10": {
-        "status": "extended",
-        "primaryAsOf": "2026-12-28",
-        "asOf": "2026-12-29",
-        "route": "US Treasury 10Y par real yield"
+        "status": "primary",
+        "primaryAsOf": "2026-12-29",
+        "asOf": "2026-12-29"
       },
       "BAA10Y": {
-        "status": "no_new_observation",
-        "primaryAsOf": "2026-12-24",
-        "asOf": "2026-12-24",
-        "route": "FRED recent observations"
+        "status": "primary",
+        "primaryAsOf": "2026-12-29",
+        "asOf": "2026-12-29"
       },
       "BAMLH0A3HYC": {
-        "status": "no_new_observation",
-        "primaryAsOf": "2026-12-28",
-        "asOf": "2026-12-28",
-        "route": "FRED recent observations"
+        "status": "primary",
+        "primaryAsOf": "2026-12-29",
+        "asOf": "2026-12-29"
       },
       "BAMLH0A1HYBB": {
-        "status": "no_new_observation",
-        "primaryAsOf": "2026-12-28",
-        "asOf": "2026-12-28",
-        "route": "FRED recent observations"
+        "status": "primary",
+        "primaryAsOf": "2026-12-29",
+        "asOf": "2026-12-29"
       },
       "SOFR": {
         "status": "primary",
@@ -83,15 +72,19 @@
     }
   },
   "coreMarketSession": {
-    "expectedSession": "2026-12-29",
+    "expectedSession": "2026-12-30",
     "observedSessions": {
       "sp500_trend": "2026-12-29",
       "nasdaq_trend": "2026-12-29",
       "vix": "2026-12-29"
     },
-    "currentCount": 3,
+    "currentCount": 0,
     "total": 3,
-    "pass": true,
-    "pending": []
+    "pass": false,
+    "pending": [
+      "sp500_trend",
+      "nasdaq_trend",
+      "vix"
+    ]
   }
 }
