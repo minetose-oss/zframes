@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-30T07:54:59.473721+00:00",
+  "generatedAt": "2026-12-30T13:28:46.685687+00:00",
   "providers": {
     "DCOILWTICO": {
       "provider": "EIA",
@@ -19,7 +19,7 @@
     }
   },
   "coverage": {
-    "generatedAt": "2026-12-30T07:54:59.473721+00:00",
+    "generatedAt": "2026-12-30T13:28:46.685687+00:00",
     "usable": 28,
     "excluded": [
       {
@@ -71,10 +71,9 @@
         "route": "FRED recent observations"
       },
       "SOFR": {
-        "status": "no_new_observation",
-        "primaryAsOf": "2026-12-28",
-        "asOf": "2026-12-28",
-        "route": "NY Fed SOFR"
+        "status": "primary",
+        "primaryAsOf": "2026-12-29",
+        "asOf": "2026-12-29"
       },
       "IORB": {
         "status": "primary",
