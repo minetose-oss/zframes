@@ -1,10 +1,10 @@
 {
   "schemaVersion": "1",
-  "generatedAt": "2026-12-31T07:58:21.033642+00:00",
-  "score": 45.75,
+  "generatedAt": "2026-12-31T13:43:10.955978+00:00",
+  "score": 45.58,
   "state": "watch",
   "posture": "เลือกลงทุนและคุมความเสี่ยง",
-  "whatChanged": "ยังไม่มีการเปลี่ยนแปลงสำคัญจากรอบก่อน",
+  "whatChanged": "Risk29 ลดลง 0.2 จุดจากรอบก่อน",
   "why": "หมวดความเสี่ยงสูงสุด: Technical 62, Valuation 61 · ตัวขับเคลื่อนหลัก: 10Y TIPS Real Yield (risk 85, impact 3.8 จุด), CAPE / Long-Term Valuation (risk 85, impact 3.4 จุด), Excess CAPE Yield (ERP Proxy) (risk 76, impact 3.0 จุด)",
   "actionToday": "หลีกเลี่ยงการไล่ราคา ลดสถานะที่ conviction ต่ำ และเก็บสภาพคล่องไว้สำหรับจังหวะที่ดีกว่า",
   "confidence": "normal",
