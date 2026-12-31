@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-31T13:43:10.955978+00:00",
+  "generatedAt": "2026-12-31T21:53:03.492645+00:00",
   "providers": {
     "DCOILWTICO": {
       "provider": "EIA",
@@ -19,32 +19,30 @@
     }
   },
   "coverage": {
-    "generatedAt": "2026-12-31T13:43:10.955978+00:00",
+    "generatedAt": "2026-12-31T21:53:03.492645+00:00",
     "usable": 29,
     "excluded": [],
     "dailySources": {
       "SP500": {
+        "status": "no_new_observation",
+        "primaryAsOf": "2026-12-30",
+        "asOf": "2026-12-30",
+        "route": "FRED recent observations"
+      },
+      "BAMLH0A0HYM2": {
         "status": "primary",
         "primaryAsOf": "2026-12-30",
         "asOf": "2026-12-30"
       },
-      "BAMLH0A0HYM2": {
-        "status": "no_new_observation",
-        "primaryAsOf": "2026-12-29",
-        "asOf": "2026-12-29",
-        "route": "FRED recent observations"
-      },
       "BAMLC0A0CM": {
-        "status": "no_new_observation",
-        "primaryAsOf": "2026-12-29",
-        "asOf": "2026-12-29",
-        "route": "FRED recent observations"
+        "status": "primary",
+        "primaryAsOf": "2026-12-30",
+        "asOf": "2026-12-30"
       },
       "DFII10": {
-        "status": "extended",
-        "primaryAsOf": "2026-12-29",
-        "asOf": "2026-12-30",
-        "route": "US Treasury 10Y par real yield"
+        "status": "primary",
+        "primaryAsOf": "2026-12-30",
+        "asOf": "2026-12-30"
       },
       "BAA10Y": {
         "status": "no_new_observation",
@@ -53,16 +51,14 @@
         "route": "FRED recent observations"
       },
       "BAMLH0A3HYC": {
-        "status": "no_new_observation",
-        "primaryAsOf": "2026-12-29",
-        "asOf": "2026-12-29",
-        "route": "FRED recent observations"
+        "status": "primary",
+        "primaryAsOf": "2026-12-30",
+        "asOf": "2026-12-30"
       },
       "BAMLH0A1HYBB": {
-        "status": "no_new_observation",
-        "primaryAsOf": "2026-12-29",
-        "asOf": "2026-12-29",
-        "route": "FRED recent observations"
+        "status": "primary",
+        "primaryAsOf": "2026-12-30",
+        "asOf": "2026-12-30"
       },
       "SOFR": {
         "status": "primary",
@@ -77,15 +73,19 @@
     }
   },
   "coreMarketSession": {
-    "expectedSession": "2026-12-30",
+    "expectedSession": "2026-12-31",
     "observedSessions": {
       "sp500_trend": "2026-12-30",
       "nasdaq_trend": "2026-12-30",
       "vix": "2026-12-30"
     },
-    "currentCount": 3,
+    "currentCount": 0,
     "total": 3,
-    "pass": true,
-    "pending": []
+    "pass": false,
+    "pending": [
+      "sp500_trend",
+      "nasdaq_trend",
+      "vix"
+    ]
   }
 }
