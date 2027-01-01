@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-31T21:53:03.492645+00:00",
+  "generatedAt": "2027-01-01T02:43:02.549179+00:00",
   "providers": {
     "DCOILWTICO": {
       "provider": "EIA",
@@ -19,7 +19,7 @@
     }
   },
   "coverage": {
-    "generatedAt": "2026-12-31T21:53:03.492645+00:00",
+    "generatedAt": "2027-01-01T02:43:02.549179+00:00",
     "usable": 29,
     "excluded": [],
     "dailySources": {
@@ -30,35 +30,40 @@
         "route": "FRED recent observations"
       },
       "BAMLH0A0HYM2": {
-        "status": "primary",
+        "status": "no_new_observation",
         "primaryAsOf": "2026-12-30",
-        "asOf": "2026-12-30"
+        "asOf": "2026-12-30",
+        "route": "FRED recent observations"
       },
       "BAMLC0A0CM": {
-        "status": "primary",
+        "status": "no_new_observation",
         "primaryAsOf": "2026-12-30",
-        "asOf": "2026-12-30"
+        "asOf": "2026-12-30",
+        "route": "FRED recent observations"
       },
       "DFII10": {
-        "status": "primary",
+        "status": "extended",
         "primaryAsOf": "2026-12-30",
-        "asOf": "2026-12-30"
+        "asOf": "2026-12-31",
+        "route": "US Treasury 10Y par real yield"
       },
       "BAA10Y": {
         "status": "no_new_observation",
-        "primaryAsOf": "2026-12-29",
-        "asOf": "2026-12-29",
+        "primaryAsOf": "2026-12-30",
+        "asOf": "2026-12-30",
         "route": "FRED recent observations"
       },
       "BAMLH0A3HYC": {
-        "status": "primary",
+        "status": "no_new_observation",
         "primaryAsOf": "2026-12-30",
-        "asOf": "2026-12-30"
+        "asOf": "2026-12-30",
+        "route": "FRED recent observations"
       },
       "BAMLH0A1HYBB": {
-        "status": "primary",
+        "status": "no_new_observation",
         "primaryAsOf": "2026-12-30",
-        "asOf": "2026-12-30"
+        "asOf": "2026-12-30",
+        "route": "FRED recent observations"
       },
       "SOFR": {
         "status": "primary",
@@ -67,8 +72,8 @@
       },
       "IORB": {
         "status": "primary",
-        "primaryAsOf": "2026-12-31",
-        "asOf": "2026-12-31"
+        "primaryAsOf": "2027-01-01",
+        "asOf": "2027-01-01"
       }
     }
   },
@@ -77,15 +82,14 @@
     "observedSessions": {
       "sp500_trend": "2026-12-30",
       "nasdaq_trend": "2026-12-30",
-      "vix": "2026-12-30"
+      "vix": "2026-12-31"
     },
-    "currentCount": 0,
+    "currentCount": 1,
     "total": 3,
     "pass": false,
     "pending": [
       "sp500_trend",
-      "nasdaq_trend",
-      "vix"
+      "nasdaq_trend"
     ]
   }
 }
