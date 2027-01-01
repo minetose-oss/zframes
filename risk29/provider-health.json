@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2027-01-01T03:54:20.652440+00:00",
+  "generatedAt": "2027-01-01T05:56:17.885875+00:00",
   "providers": {
     "DCOILWTICO": {
       "provider": "EIA",
@@ -19,7 +19,7 @@
     }
   },
   "coverage": {
-    "generatedAt": "2027-01-01T03:54:20.652440+00:00",
+    "generatedAt": "2027-01-01T05:56:17.885875+00:00",
     "usable": 29,
     "excluded": [],
     "dailySources": {
@@ -66,9 +66,10 @@
         "route": "FRED recent observations"
       },
       "SOFR": {
-        "status": "primary",
+        "status": "no_new_observation",
         "primaryAsOf": "2026-12-30",
-        "asOf": "2026-12-30"
+        "asOf": "2026-12-30",
+        "route": "NY Fed SOFR"
       },
       "IORB": {
         "status": "primary",
@@ -81,15 +82,14 @@
     "expectedSession": "2026-12-31",
     "observedSessions": {
       "sp500_trend": "2026-12-30",
-      "nasdaq_trend": "2026-12-30",
+      "nasdaq_trend": "2026-12-31",
       "vix": "2026-12-31"
     },
-    "currentCount": 1,
+    "currentCount": 2,
     "total": 3,
     "pass": false,
     "pending": [
-      "sp500_trend",
-      "nasdaq_trend"
+      "sp500_trend"
     ]
   }
 }
