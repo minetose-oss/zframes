@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2027-01-01T02:43:02.549179+00:00",
+  "generatedAt": "2027-01-01T03:54:20.652440+00:00",
   "providers": {
     "DCOILWTICO": {
       "provider": "EIA",
@@ -19,7 +19,7 @@
     }
   },
   "coverage": {
-    "generatedAt": "2027-01-01T02:43:02.549179+00:00",
+    "generatedAt": "2027-01-01T03:54:20.652440+00:00",
     "usable": 29,
     "excluded": [],
     "dailySources": {
