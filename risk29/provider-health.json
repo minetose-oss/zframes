@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2027-01-01T22:16:52.001084+00:00",
+  "generatedAt": "2027-01-02T02:41:16.554316+00:00",
   "providers": {
     "DCOILWTICO": {
       "provider": "EIA",
@@ -19,7 +19,7 @@
     }
   },
   "coverage": {
-    "generatedAt": "2027-01-01T22:16:52.001084+00:00",
+    "generatedAt": "2027-01-02T02:41:16.554316+00:00",
     "usable": 29,
     "excluded": [],
     "dailySources": {
@@ -73,8 +73,8 @@
       },
       "IORB": {
         "status": "primary",
-        "primaryAsOf": "2027-01-01",
-        "asOf": "2027-01-01"
+        "primaryAsOf": "2027-01-02",
+        "asOf": "2027-01-02"
       }
     }
   },
